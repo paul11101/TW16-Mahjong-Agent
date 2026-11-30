@@ -13,7 +13,7 @@ from src.strategy.dataset_loader import DecisionDataset
 from src.strategy.dataset_split import split_v1_by_game
 from src.strategy.freeze_dataset import DATA_DIR, DATA_FILE, VERSION
 from src.strategy.training_sample import SCHEMA_VERSION
-from src.strategy.vlog_executor import VlogBCExecutor
+from src.strategy.vlog_executor import build_executor
 
 DEFAULT_DATASET = DATA_DIR / VERSION / DATA_FILE
 DEFAULT_RUNS = DATA_DIR.parents[1] / "exports" / "strategy"
@@ -87,6 +87,7 @@ def train_bc(
         batch_size: int = 128,
         lr: float = 0.001,
         seed: int = 42,
+        version: str = "bc_v1",
 ) -> Path:
     if epochs < 1 or batch_size < 1 or not math.isfinite(lr) or lr <= 0:
         raise ValueError("epochs, batch_size and lr must be positive")
@@ -107,7 +108,8 @@ def train_bc(
     val_loader = DataLoader(split.val, batch_size=batch_size)
 
     torch.manual_seed(seed)
-    model = VlogBCExecutor()
+    # 依指定版本建立模型，兩個版本沿用相同的資料切分與訓練流程。
+    model = build_executor(version)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
 
     config = {"epochs": epochs, "batch_size": batch_size, "lr": lr, "seed": seed}
@@ -148,6 +150,8 @@ def train_bc(
             "config": config,
             "source": source,
             "history": history,
+            # 把架構版本與權重一起保存，匯出時才能還原對應的動作頭。
+            "model_version": version,
             "model_state_dict": model.state_dict(),
             "optimizer_state_dict": optimizer.state_dict(),
 
@@ -165,6 +169,7 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--lr", type=float, default=0.001)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--version", choices=("bc_v1", "bc_v2"), default="bc_v1")
     args = parser.parse_args()
 
     if not args.dataset.is_file():
@@ -172,7 +177,7 @@ def main() -> None:
 
     checkpoint = train_bc(
         args.dataset, args.runs_dir, epochs=args.epochs,
-        batch_size=args.batch_size, lr=args.lr, seed=args.seed,
+        batch_size=args.batch_size, lr=args.lr, seed=args.seed, version=args.version,
     )
     print(f"訓練結果已保存：{checkpoint.resolve()}")
 

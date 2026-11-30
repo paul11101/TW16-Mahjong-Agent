@@ -8,7 +8,8 @@ from src.strategy.dataset_builder import write_dataset
 from src.strategy.dataset_loader import DecisionDataset
 from src.strategy.dataset_split import split_v1_by_game
 from src.strategy.generate_dataset import generate_records
-from src.strategy.vlog_executor import VlogBCExecutor
+from src.strategy.feature_spec import feature_slice
+from src.strategy.vlog_executor import VlogBCExecutor, build_executor
 
 
 @pytest.fixture(scope="module")
@@ -66,3 +67,22 @@ def test_executor_uses_loader_batch(source):
     with torch.no_grad():
         scripted = torch.jit.script(model)
         torch.testing.assert_close(scripted(batch["features"]), model(batch["features"]))
+
+
+def test_v2_discard_context_respects_tile_boundaries():
+    features = torch.zeros(1, 555)
+    features[0, [7, 8, 9, 27, 28]] = 1
+    features[0, feature_slice("discards_2").start + 8] = 1
+    model = build_executor("bc_v2").eval()
+
+    # 八萬、九萬相連，一筒另起一門，兩張不同字牌也不能組順子。
+    context = model.tile_features(features)[0] * 4
+    assert context[8].tolist() == [0, 1, 1, 0, 0, 2]
+    assert context[9].tolist() == [0, 0, 1, 0, 0, 3]
+    assert context[27].tolist() == [0, 0, 1, 0, 0, 3]
+
+    logits = model(features)
+    assert logits.shape == (1, 125)
+    # 分別核對非棄牌動作的分數及 TorchScript 編譯後的輸出。
+    torch.testing.assert_close(logits[:, 34:], model.base(features)[:, 34:])
+    torch.testing.assert_close(torch.jit.script(model)(features), logits)
