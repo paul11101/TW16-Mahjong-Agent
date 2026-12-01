@@ -19,7 +19,7 @@ from typing import Any
 
 from src.common.schemas import ActionType
 from src.control.pipeline import get_turn_rules_actions
-from src.rules.game_state import GameState, PlayerState, create_shuffled_wall, is_basic_win
+from src.rules.game_state import GameState, PlayerState, create_shuffled_wall
 from src.rules.legal_actions import LegalActionGenerator
 from src.rules.rule import Action, RulesetConfig
 from src.strategy.adapters import action_to_legal_action, actions_to_legal_actions
@@ -123,18 +123,7 @@ class SimTable:
         for q in range(4):
             if q == pid:
                 continue
-            qp = s.players[q]
-            try:
-                can_win = is_basic_win(qp.hand + [tile], meld_count=len(qp.melds))
-            except ValueError:
-                can_win = False
-            acts = self.generator.get_response_actions(
-                hand=qp.hand,
-                target_tile=tile,
-                is_previous_player=(q == (pid + 1) % 4),
-                can_win_honin=can_win,
-                passed_win=qp.passed_win,
-            )
+            acts = s.get_reaction_actions(q, config=self.config)
             if q == self.seat:
                 agent_actions = acts
             else:

@@ -126,11 +126,12 @@ def make_vision_turns(
             if meld_hand_reused:
                 log_info(logger, ids.next, game_id, "hand_refresh_reused",
                          tiles=len(tiles), meld_count=len(state.players[seat].melds))
-            
+
         return run_discard_turn(
             state, seat, mapper, region, controller,
             game_id=game_id, ids=ids, logger=logger, policy=policy,
             foreground_check=foreground_check, verifier=verifier, retry=retry,
+            remaining_tiles_known=False,
         )
 
     def usable(state: dict, back: float):
