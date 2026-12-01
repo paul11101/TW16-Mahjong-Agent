@@ -33,7 +33,7 @@ data/processed/hand_roi_debug.png
 data/processed/river_roi_debug.png
 data/processed/real_game_debug.png
 data/processed/real_game_frame.png
-data/processed/real_game_observation.json
+data/processed/*.json
 
 # 暫存檔
 *.log
@@ -46,6 +46,7 @@ logs/*.game.json
 logs/*.batch.json
 logs/*.png
 logs/*.bak
+logs/*.txt
 
 # 環境變數 / 機密設定
 .env
