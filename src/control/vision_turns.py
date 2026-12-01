@@ -37,6 +37,7 @@ from src.control.vision_adapter import (
     boxes_from_buttons,
     boxes_from_cards,
     button_action,
+    needs_recapture,
 )
 from src.control.vision_melds import (
     MELD_ACTIONS,
@@ -110,7 +111,7 @@ def make_vision_turns(
         meld_hand_reused = snap.detail.get("meld_hand_reused", False)
         if confirm and not meld_hand_reused:
             prepared = prepare_turn(
-                controller, guard, mapper, controller.capture, vision.hand_boxes, tiles,
+                controller, guard, mapper, controller.capture, vision.checked_hand_boxes, tiles,
                 game_id=game_id, next_event_id=ids.next, logger=logger,
                 meld_count=len(state.players[seat].melds),
                 max_attempts=refresh_attempts, retry_delay=retry_delay,
@@ -226,16 +227,24 @@ def make_vision_turns(
         frame = None
         if confirm or is_meld:
             # 多幀確認：重拍再辨識一次，按鈕還在才點（避開動畫、一閃而過的誤判）
-            frame = controller.capture()
-            if frame is None:
-                return TurnResult(legal_count=0, skipped=True)
-            data = vision.detect(frame)
+            for attempt in range(refresh_attempts):
+                if attempt:
+                    sleep(retry_delay)
+                frame = controller.capture()
+                if frame is None:
+                    return TurnResult(legal_count=0, skipped=True)
+                data = vision.detect(frame)
+                if data.get("is_animating") or data.get("in_settlement"):
+                    return TurnResult(legal_count=0, skipped=True)
+                if not needs_recapture(data):
+                    break
+            else:
+                log_info(logger, ids.next, game_id, "vision_reaction_unconfirmed",
+                         chosen=chosen, reason="recapture_requested")
+                return TurnResult(legal_count=0, error=ERR_LOW_CONFIDENCE)
             boxes = usable(data, vision.last_back)
             fresh, fresh_prompt = choose(boxes, data)
-            if (
-                data.get("is_animating") or data.get("in_settlement")
-                or fresh is None or fresh.action != action or fresh_prompt != prompt
-            ):
+            if fresh is None or fresh.action != action or fresh_prompt != prompt:
                 log_info(logger, ids.next, game_id, "vision_reaction_unconfirmed", chosen=chosen)
                 return TurnResult(legal_count=0, skipped=True)
 

@@ -15,7 +15,7 @@ from src.control.errors import (
 from src.control.game_profile import HAND_WAITING, classify_hand, state_from_visible_hand
 from src.control.state_guard import check_state
 from src.control.verifier import VerifyResult
-from src.control.vision_adapter import ConfirmedMeldFrame, boxes_from_cards
+from src.control.vision_adapter import ConfirmedMeldFrame, boxes_from_cards, needs_recapture
 from src.rules.game_state import Meld
 from src.rules.legal_actions import LegalActionGenerator
 from src.strategy.adapters import actions_to_legal_actions, game_state_to_observation
@@ -161,7 +161,7 @@ class MeldVerifier:
                 return result(polls, ERR_CAPTURE_FAILED)
             if self.frame_size is not None and (frame.shape[1], frame.shape[0]) != self.frame_size:
                 return result(polls, ERR_FRAME_SIZE_CHANGED)
-            if previous is not None and previous.matches(frame):
+            if previous is not None and not needs_recapture(previous.state) and previous.matches(frame):
                 self.confirmed_frame = replace(previous, frame=frame)
                 return result(polls)
 
@@ -179,7 +179,8 @@ class MeldVerifier:
                 previous = None
                 continue
             current = ConfirmedMeldFrame(frame, data, self.vision.last_back, self.min_confidence)
-            if previous is not None:
+            # 副露第一幀的張數驟降可能是正常變化，仍要等下一幀穩定才能放行。
+            if previous is not None and not needs_recapture(data):
                 self.confirmed_frame = current
                 return result(polls)
             previous = current
