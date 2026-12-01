@@ -77,14 +77,30 @@ def is_basic_win(hand: List[int], meld_count: int = 0) -> bool:
     return False
 
 
-def create_shuffled_wall(rng: Optional[random.Random] = None) -> List[int]:
-    """建立洗好的完整台麻牌牆：一般牌各四張，花牌各一張。"""
+def create_shuffled_wall(
+    rng: Optional[random.Random | int] = None,
+) -> List[int]:
+    """建立洗好的完整台麻牌牆；整數種子會使用專屬 random.Random。"""
+    if isinstance(rng, bool):
+        raise ValueError("wall_seed must be a non-negative integer")
+    if isinstance(rng, int):
+        if rng < 0:
+            raise ValueError("wall_seed must be a non-negative integer")
+        rng = random.Random(rng)
+    elif rng is not None and not isinstance(rng, random.Random):
+        raise TypeError("rng must be random.Random, an integer wall seed, or None")
+
     wall = [tile_id for tile_id in range(34) for _ in range(4)]
     wall.extend(range(34, 42))
     if rng is None:
         rng = random.Random()
     rng.shuffle(wall)
     return wall
+
+
+def create_fixed_wall(wall_seed: int) -> List[int]:
+    """以單一整數種子建立可跨流程、跨策略重現的牌山。"""
+    return create_shuffled_wall(wall_seed)
 
 
 class Meld(BaseModel):
@@ -150,6 +166,10 @@ class GameEvent(BaseModel):
 class GameState(BaseModel):
     """整場台麻牌局的完整狀態帳本"""
     game_id: str = Field(..., description="牌局唯一識別碼")
+    wall_seed: Optional[int] = Field(None, description="固定牌山種子；提供時牌山與後續發牌皆可重現")
+    wall_open_index: Optional[int] = Field(None, description="原牌牆中的開門位置（保留海底牌之前）")
+    draw_history: List[int] = Field(default_factory=list, description="依牌局順序記錄的摸牌與補花摸牌")
+    flower_replacement_order: List[int] = Field(default_factory=list, description="依牌局順序記錄的花牌與補花順序")
     round_wind: int = Field(0, description="圈風 (0:東風圈, 1:南風圈, 2:西風圈, 3:北風圈)")
     dealer: int = Field(0, description="當前莊家座位號碼 (0~3)")
     lian_zhuang: int = Field(0, description="連莊次數")
@@ -162,6 +182,13 @@ class GameState(BaseModel):
     pending_players: List[int] = Field(default_factory=list, description="當前等待回應反應（吃碰槓胡）的玩家清單")
     
     players: Dict[int, PlayerState] = Field(..., description="鍵為座位號 (0~3)，值為玩家狀態")
+
+    def model_post_init(self, __context: Any) -> None:
+        if self.wall_seed is not None:
+            if isinstance(self.wall_seed, bool) or not isinstance(self.wall_seed, int) or self.wall_seed < 0:
+                raise ValueError("wall_seed must be a non-negative integer")
+            self.wall = create_shuffled_wall(self.wall_seed)
+            self.wall_count = len(self.wall)
     is_over: bool = Field(False, description="牌局是否已結束")
     winner_seats: List[int] = Field(default_factory=list, description="本局胡牌座位（流局為空）")
 
@@ -350,6 +377,9 @@ class GameState(BaseModel):
 
         self.wall = []
         self.wall_count = 0
+        self.wall_open_index = None
+        self.draw_history = []
+        self.flower_replacement_order = []
         self.current_turn = self.dealer
         self.last_discard = None
         self.pending_players = []
@@ -487,12 +517,16 @@ class GameState(BaseModel):
         remaining_wall = list(self.wall)
         dealt_hands = {seat: [] for seat in seats}
         dealt_flowers = {seat: [] for seat in seats}
+        self.draw_history = []
+        self.flower_replacement_order = []
+        self.wall_open_index = len(self.wall) - reserved_tiles
 
         def deal_one_tile(seat: int) -> None:
             while len(remaining_wall) > reserved_tiles:
                 tile_id = remaining_wall.pop()
                 if 34 <= tile_id <= 41:
                     dealt_flowers[seat].append(tile_id)
+                    self.flower_replacement_order.append(tile_id)
                     continue
                 dealt_hands[seat].append(tile_id)
                 return
@@ -552,6 +586,9 @@ class GameState(BaseModel):
         while len(self.wall) > reserved_tiles:
             drawn_tile = self.wall.pop()
             self.wall_count = len(self.wall)
+            self.draw_history.append(drawn_tile)
+            if 34 <= drawn_tile <= 41:
+                self.flower_replacement_order.append(drawn_tile)
             action = action_generator.get_draw_actions(drawn_tile)
 
             if action.action_type == ActionType.FLOWER_REPLACEMENT:
