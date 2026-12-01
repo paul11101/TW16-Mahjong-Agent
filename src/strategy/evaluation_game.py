@@ -1,4 +1,4 @@
-from typing import Sequence
+from typing import Callable, Sequence
 
 from src.common.schemas import ActionType
 from src.rules.fan_calculator import FanCalculator
@@ -60,6 +60,7 @@ def _finish(state, config, before, round_info, *, winners=(), loser=None, tile=N
 def play_round(
     state: GameState, policies: Sequence[Strategy],
     config: RulesetConfig | None = None, *, max_steps: int = 500,
+    on_furiten_win_blocked: Callable[[int], None] | None = None,
 ) -> GameResult:
     config = config or RulesetConfig()
     if type(max_steps) is not int or max_steps < 1:
@@ -116,10 +117,21 @@ def play_round(
             if other == seat:
                 continue
             opponent = state.players[other]
+            can_win_honin = is_basic_win(
+                opponent.hand + [tile],
+                len(opponent.melds),
+            )
+            if (
+                on_furiten_win_blocked is not None
+                and config.rule_mechanics.strict_pass_rule
+                and opponent.passed_win
+                and can_win_honin
+            ):
+                on_furiten_win_blocked(other)
             actions = generator.get_response_actions(
                 hand=opponent.hand, target_tile=tile,
                 is_previous_player=other == (seat + 1) % 4,
-                can_win_honin=is_basic_win(opponent.hand + [tile], len(opponent.melds)),
+                can_win_honin=can_win_honin,
                 passed_win=opponent.passed_win,
             )
             reactions[other] = _choose(state, other, policies[other], actions, config)
