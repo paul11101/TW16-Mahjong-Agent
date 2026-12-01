@@ -12,7 +12,7 @@ from src.control.errors import (
     ERR_FRAME_SIZE_CHANGED,
     ERR_WINDOW_NOT_FOREGROUND,
 )
-from src.control.game_profile import HAND_WAITING, classify_hand, state_from_visible_hand
+from src.control.game_profile import HAND_WAITING, DesktopWinds, classify_hand
 from src.control.state_guard import check_state
 from src.control.verifier import VerifyResult
 from src.control.vision_adapter import ConfirmedMeldFrame, boxes_from_cards, needs_recapture
@@ -54,7 +54,9 @@ def read_meld_prompt(data, back, seat, meld_count, min_confidence):
     return MeldPrompt(tile, player, hand)
 
 
-def choose_single_meld(prompt, buttons, own_melds, policy, game_id, seat):
+def choose_single_meld(
+    prompt, buttons, own_melds, policy, game_id, seat, *, desktop_winds: DesktopWinds = DesktopWinds(),
+):
     """沿用規則與策略，只提供可見且無須再選組合的副露候選。"""
     observed_copies = prompt.hand.count(prompt.tile) + sum(
         meld.tiles.count(prompt.tile) for meld in own_melds
@@ -76,12 +78,11 @@ def choose_single_meld(prompt, buttons, own_melds, policy, game_id, seat):
     if len(choices) == 1:
         return None
 
-    state = state_from_visible_hand(game_id, prompt.hand, seat=seat)
+    state = desktop_winds.make_state(game_id, prompt.hand, seat=seat)
     state.current_turn = prompt.player_id
     state.players[seat].melds = list(own_melds)
     state.players[prompt.player_id].discards = [prompt.tile]
-    # 牌牆數字目前未辨識，策略只得到畫面可證實的公共資訊。
-    observation = replace(game_state_to_observation(state, seat), remaining_tiles=None)
+    observation = desktop_winds.apply_to(game_state_to_observation(state, seat))
     decision = policy.decide(observation, choices)
     if decision.action not in choices:
         raise ValueError("反應策略回傳的動作不在當前畫面可執行的候選中")

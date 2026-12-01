@@ -28,7 +28,7 @@ from src.control.button_mapper import ButtonMapper, plan_reaction_click
 from src.control.capture import CaptureRegion
 from src.control.errors import ERR_LOW_CONFIDENCE, ERR_STATE_MISMATCH
 from src.control.event_log import log_info
-from src.control.game_profile import state_from_visible_hand
+from src.control.game_profile import DesktopWinds
 from src.control.game_runner import PHASE_MY_TURN, PHASE_REACTION, Snapshot
 from src.control.pipeline import EventIds, TurnResult, run_discard_turn, to_schema_action
 from src.control.turn_prep import prepare_turn
@@ -83,6 +83,7 @@ def make_vision_turns(
     retry_delay: float = 0.2,
     sleep: Callable[[float], None] = time.sleep,
     seat: int = 0,
+    desktop_winds: DesktopWinds = DesktopWinds(),
     click_reactions: bool = True,
     own_melds: list[Meld] | None = None,
     min_win_confidence: float = 0.75,
@@ -105,7 +106,7 @@ def make_vision_turns(
             return stop_on_unconfirmed_meld()
         boxes = boxes_from_cards(snap.data.get("hand_cards", []), vision.last_back)
         tiles = [b.tile for b in boxes]
-        state = state_from_visible_hand(game_id, tiles, seat=seat)
+        state = desktop_winds.make_state(game_id, tiles, seat=seat)
         state.players[seat].melds = list(own_melds or ())
 
         meld_hand_reused = snap.detail.get("meld_hand_reused", False)
@@ -132,7 +133,7 @@ def make_vision_turns(
             state, seat, mapper, region, controller,
             game_id=game_id, ids=ids, logger=logger, policy=policy,
             foreground_check=foreground_check, verifier=verifier, retry=retry,
-            remaining_tiles_known=False,
+            desktop_winds=desktop_winds,
         )
 
     def usable(state: dict, back: float):
@@ -167,7 +168,9 @@ def make_vision_turns(
             if visible_melds:
                 prompt = read_meld_prompt(data, vision.last_back, seat, len(own_melds), min_confidence)
                 if prompt is not None:
-                    decision = choose_single_meld(prompt, visible_melds, own_melds, policy, game_id, seat)
+                    decision = choose_single_meld(
+                        prompt, visible_melds, own_melds, policy, game_id, seat, desktop_winds=desktop_winds,
+                    )
                     if decision is not None and (decision.action.action != ActionType.PASS or chosen):
                         return decision, prompt
         if chosen == "pass":
