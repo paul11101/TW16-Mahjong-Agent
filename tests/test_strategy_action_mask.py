@@ -1,6 +1,10 @@
+from unittest.mock import Mock
+
 from src.common.schemas import ActionType
+from src.control.model_adapter import ModelPolicy
 from src.strategy.action_mask import (ACTION_SPACE_SIZE, build_action_mask,)
 from src.strategy.interfaces import LegalAction
+from tests.test_model_adapter import ACTIONS, OBS
 
 # 測試多個合法動作是否能正確轉換成 Action Mask
 def test_build_action_mask():
@@ -63,3 +67,28 @@ def test_chi_action_mask():
 
     # 確認只有這一個合法動作被標記為 1
     assert sum(mask) == 1
+
+
+def test_model_refreshes_mask_between_decisions():
+    east, white = ACTIONS
+    scores = [0.0] * ACTION_SPACE_SIZE
+    scores[33] = 9.0  # 白板的模型分數最高
+
+    backend = Mock()
+    backend.predict.return_value = scores
+    policy = ModelPolicy(backend)
+
+    # 固定模型分數，只改合法動作。第二次排除白板後，模型必須改打東風。
+    cases = [
+        ((east, white), white),
+        ((east,), east),
+    ]
+    for legal, expected in cases:
+        decision = policy.decide(OBS, legal)
+        assert decision.action == expected
+
+        _, mask = backend.predict.call_args.args
+        assert tuple(mask) == build_action_mask(legal)
+
+    assert policy.model_decisions == 2
+    assert policy.fallback_decisions == 0

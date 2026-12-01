@@ -5,7 +5,7 @@
 1. normalize_frame()：detector 的模板是 3543x1981 畫面裁切的，且只做「同比例縮小加速」，
    沒有針對解析度調整模板大小。所以整合端先把畫面縮放到 detector.base_height 高再丟進去，
    回傳的 bbox 再乘回比例，換回「真實 frame 座標」（TileBox 一律是 frame 座標）。
-2. DetectorVision.hand_boxes(frame)：可直接當 refresh_hand / prepare_turn 的 boxes_fn。
+2. DetectorVision.checked_hand_boxes(frame)：出牌前重拍時，只交回可採用的牌框。
 3. VisionObserver.snapshot()：給 GameRunner 用的觀察器，階段由畫面推出
    （結算 -> over、動畫中 -> waiting、有輪到自己指示且手牌張數正確 -> my_turn、有按鈕 -> reaction）。
    啟用 scan_reaction_target 時，沿用一般牌模板辨識吃、碰畫面的棄牌及來源。
@@ -108,6 +108,17 @@ def boxes_from_cards(
     return sorted(boxes, key=lambda b: (b.x, b.y))
 
 
+def needs_recapture(state: dict[str, Any]) -> bool:
+    """讀取辨識結果的重拍、有效性與多幀穩定訊號。"""
+    validity = state.get("validity") or {}
+    verification = state.get("verification") or {}
+    return (
+        bool(validity.get("need_recap"))
+        or validity.get("is_valid") is False
+        or verification.get("is_stable") is False
+    )
+
+
 def boxes_from_buttons(buttons: Sequence[dict[str, Any]], back: float = 1.0) -> list[ButtonBox]:
     """detector 的 action_buttons -> ButtonBox。detector 沒有「可不可點」資訊，一律視為可點。"""
     out: list[ButtonBox] = []
@@ -147,6 +158,8 @@ class ConfirmedMeldFrame:
 
     def can_reuse_hand(self, state: dict[str, Any], back: float) -> bool:
         """新畫面仍可出牌且暗牌相符時，可用這次辨識的牌框。"""
+        if needs_recapture(state):
+            return False
         if not state.get("is_my_turn") or state.get("is_animating") or state.get("in_settlement"):
             return False
         boxes = boxes_from_cards(state.get("hand_cards", ()), back)
@@ -264,9 +277,17 @@ class DetectorVision:
         return {"tile": tile, "player_id": player, "confidence": score}
 
     def hand_boxes(self, frame: np.ndarray) -> list[TileBox]:
-        """boxes_fn：refresh_hand / prepare_turn 直接使用。"""
+        """辨識並回傳牌框，供預覽與診斷使用。"""
         state = self.detect(frame)
         return boxes_from_cards(state.get("hand_cards", []), self.last_back, margin_as_low=self.margin_as_low)
+
+    def checked_hand_boxes(self, frame: np.ndarray) -> list[TileBox] | None:
+        """出牌前確認用。回傳 None 讓重拍流程捨棄這一幀。"""
+        boxes = self.hand_boxes(frame)
+        state = self.last_state
+        if needs_recapture(state) or state.get("is_animating") or state.get("in_settlement"):
+            return None
+        return boxes
 
     def flower_boxes(self) -> list[TileBox]:
         return boxes_from_cards(
@@ -313,6 +334,9 @@ class VisionObserver:
         my_turn = bool(state.get("is_my_turn")) or not self.require_turn_indicator
         if state.get("in_settlement"):
             phase = PHASE_OVER
+        elif needs_recapture(state):
+            # 交給 GameRunner 重拍。回傳 waiting 會清除同一畫面的防重點擊紀錄。
+            return None
         elif state.get("is_animating"):
             phase = PHASE_WAITING  # 動畫中不動作
         elif my_turn and status == HAND_MY_TURN:

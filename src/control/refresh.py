@@ -40,7 +40,7 @@ class RefreshResult:
 
 def refresh_hand(
     capture_fn: Callable[[], Any],
-    boxes_fn: Callable[[Any], Sequence[TileBox]],
+    boxes_fn: Callable[[Any], Sequence[TileBox] | None],
     expected_hand: Iterable[int],
     *,
     mapper: Any | None = None,
@@ -50,7 +50,7 @@ def refresh_hand(
     retry_delay: float = 0.2,
     sleep: Callable[[float], None] = time.sleep,
 ) -> RefreshResult:
-    """重新擷取手牌直到「全是高信心」且「與規則狀態一致」，或用完次數。"""
+    """重拍到高信心且符合規則狀態。boxes_fn 回傳 None 表示該幀不可採用。"""
     if max_attempts < 1:
         raise ValueError("max_attempts 至少為 1")
 
@@ -62,13 +62,22 @@ def refresh_hand(
     last_check: StateCheck | None = None
 
     for attempt in range(1, max_attempts + 1):
+        if attempt > 1:
+            sleep(retry_delay)
         frame = capture_fn()
         if frame is None:
             log.append({"attempt": attempt, "result": "capture_failed"})
             _clear(mapper)
             return RefreshResult(False, (), attempt, ERR_CAPTURE_FAILED, attempt_log=tuple(log))
 
-        boxes = tuple(boxes_fn(frame))
+        frame_boxes = boxes_fn(frame)
+        if frame_boxes is None:
+            error = ERR_LOW_CONFIDENCE
+            last_boxes, last_low, last_check = (), (), None
+            log.append({"attempt": attempt, "result": "recapture_requested"})
+            continue
+
+        boxes = tuple(frame_boxes)
         low = tuple(b for b in boxes if b.confidence < min_confidence)
         good = tuple(b for b in boxes if b.confidence >= min_confidence)
         last_boxes = good
@@ -96,9 +105,6 @@ def refresh_hand(
 
             error = ERR_STATE_MISMATCH
             log.append({"attempt": attempt, "result": "mismatch", "problems": list(check.problems)})
-
-        if attempt < max_attempts:
-            sleep(retry_delay)
 
     _clear(mapper)
     return RefreshResult(

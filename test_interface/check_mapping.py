@@ -6,6 +6,7 @@
     uvicorn test_interface.app:app --reload
 然後用瀏覽器開 http://127.0.0.1:8000（不要最小化、不要被擋住），再執行：
     python -m test_interface.check_mapping --delay 3
+加上 --vision 時，使用實機的 DetectorVision 辨識同一張截圖，將還原成 frame 座標的牌框與 DOM 對照。
 
 輸出：data/processed/w3d3_mapping_debug.png
   綠框 = 每張手牌牌框（frame 座標），紅點 = baseline 要點的位置。
@@ -25,7 +26,6 @@ from src.control.tile_mapper import (
     TileMapper,
     TileMappingError,
     boxes_from_dom_layout,
-    boxes_from_observation,
     compare_with_reference,
     default_viewport_offset,
     find_calibration_marker,
@@ -50,7 +50,7 @@ def main() -> int:
     parser.add_argument("--offset-x", type=float, default=None, help="可視區左偏移（CSS px）")
     parser.add_argument("--offset-y", type=float, default=None, help="可視區上偏移（CSS px）")
     parser.add_argument("--vision", action="store_true",
-                        help="另外跑視覺模板比對並與 DOM 對照（測試介面的牌是文字，預期比對不到）")
+                        help="用實機視覺辨識同一張截圖並與 DOM 對照（文字牌可能偵測不到）")
     args = parser.parse_args()
 
     session = open_session(args)
@@ -136,10 +136,12 @@ def main() -> int:
 
     # 4. 選用：視覺比對 vs DOM 對照
     if args.vision:
-        from src.perception.capture import run_perception_matching
+        from src.control.vision_adapter import DetectorVision
+        from src.perception.detector import MahjongDetector
 
-        observation_dict = run_perception_matching(frame=frame)
-        detected = boxes_from_observation(observation_dict, min_confidence=0.6)
+        # 座標診斷只取一幀，直接讀牌框並保留實機出牌的信心門檻。
+        vision = DetectorVision(MahjongDetector())
+        detected = [box for box in vision.hand_boxes(frame) if box.confidence >= 0.6]
         report = compare_with_reference(detected, boxes)
         print(f"視覺 vs DOM：偵測 {len(detected)} 張，"
               f"{'一致' if report.ok else f'{len(report.problems)} 項不一致'}，最大誤差 {report.max_error:.1f}px")

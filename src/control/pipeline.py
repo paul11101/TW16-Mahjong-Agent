@@ -30,6 +30,7 @@ from src.control.capture import CaptureRegion
 from src.control.controller import AgentController
 from src.control.discard_executor import execute_discard
 from src.control.errors import ERR_NO_LEGAL_ACTIONS, ERR_NO_REACTION_TARGET  # noqa: F401
+from src.control.game_profile import DesktopWinds
 from src.control.tile_mapper import TileMapper
 from src.rules.game_state import GameState, is_basic_win
 from src.rules.legal_actions import LegalActionGenerator
@@ -176,28 +177,32 @@ def run_discard_turn(
     already_done: Callable[[], bool] | None = None,
     button_mapper: ButtonMapper | None = None,
     remaining_tiles_known: bool = True,
+    desktop_winds: DesktopWinds | None = None,
 ) -> TurnResult:
     """跑一次自己回合（出牌；有傳 button_mapper 時也支援自摸胡與槓）。失敗也會留下回執與 JSONL，不會直接拋錯。
 
     button_mapper 為 None：只提供出牌（舊行為）。
     有傳：胡、槓只有「按鈕可點」才會成為候選；選到胡／槓時走按鈕點擊（多組槓會先點按鈕再選組合）。
     純截圖未辨識剩餘牌數時，傳 remaining_tiles_known=False，策略與日誌都記為未知。
+    桌面入口可提供 desktop_winds，觀測與日誌會使用當局已確認的風位。
     """
     policy = policy or BaselinePolicy()
     hand = list(state.players[seat].hand)
     observation = game_state_to_observation(state, seat=seat)
-    if not remaining_tiles_known:
+    if desktop_winds is not None:
+        observation = desktop_winds.apply_to(observation)
+    elif not remaining_tiles_known:
         observation = replace(observation, remaining_tiles=None)
 
-    state_event = _log_state(
-        logger, game_id, ids,
-        {
-            "seat": seat,
-            "current_turn": state.current_turn,
-            "hand": hand,
-            "wall_count": observation.remaining_tiles,
-        },
-    )
+    payload = {
+        "seat": seat,
+        "current_turn": state.current_turn,
+        "hand": hand,
+        "wall_count": observation.remaining_tiles,
+    }
+    if desktop_winds is not None:
+        payload.update(seat_wind=observation.seat_wind, round_wind=observation.round_wind)
+    state_event = _log_state(logger, game_id, ids, payload)
 
     # 規則模組在沒有可打的牌時會拋 ValueError，視同沒有合法動作
     try:

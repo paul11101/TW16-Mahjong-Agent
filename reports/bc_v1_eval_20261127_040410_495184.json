@@ -1,0 +1,3829 @@
+{
+  "model_sha256": "b3ce5b3100e7f06384c7b1757fe10b5786831da69b2f9fdd8dce53daba6e6845",
+  "rules": {
+    "ruleset_version": "1.0.0",
+    "rule_name": "Taiwan_16_Cards_Standard",
+    "hand_size": 16,
+    "rule_mechanics": {
+      "strict_pass_rule": true,
+      "reserved_wall_tiles": 16,
+      "auto_flower_replacement": true
+    },
+    "scoring_tai": {
+      "base_tai": 1,
+      "dealer_tai": 1,
+      "self_draw": 1,
+      "in_hand": 1,
+      "ping_hu": 1,
+      "flower": 1,
+      "triplet_dragon": 1,
+      "peng_peng_hu": 4,
+      "hun_yi_se": 4,
+      "qing_yi_se": 8,
+      "da_san_yuan": 8,
+      "da_si_xi": 16
+    }
+  },
+  "evaluation": {
+    "candidate": "model_bc_v1-b3ce5b31",
+    "planned": 100,
+    "completed": 100,
+    "failed": 0,
+    "complete": true,
+    "summary": {
+      "games": 100,
+      "wins": 3,
+      "deal_ins": 0,
+      "draws": 97,
+      "total_score": 1000,
+      "mean_score": 10.0,
+      "win_rate": 0.03,
+      "deal_in_rate": 0.0
+    },
+    "rounds": [
+      {
+        "game": {
+          "wall_seed": 0,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 0,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 0,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 0,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 1,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [
+            0
+          ],
+          "loser_seat": 1,
+          "win_type": "discard_win",
+          "total_fans": 3,
+          "fan_details": [
+            {
+              "name": "底台",
+              "fans": 1
+            },
+            {
+              "name": "莊家台",
+              "fans": 1
+            },
+            {
+              "name": "門清",
+              "fans": 1
+            }
+          ],
+          "winner_fan_results": {
+            "0": {
+              "seat": 0,
+              "total_fans": 3,
+              "fan_details": [
+                {
+                  "name": "底台",
+                  "fans": 1
+                },
+                {
+                  "name": "莊家台",
+                  "fans": 1
+                },
+                {
+                  "name": "門清",
+                  "fans": 1
+                }
+              ]
+            }
+          },
+          "score_delta": {
+            "0": 300,
+            "1": -300,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20300,
+            "1": 19700,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 1,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 1,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 1,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 2,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 2,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 2,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 2,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 3,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 3,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 3,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 3,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [
+            3
+          ],
+          "loser_seat": 0,
+          "win_type": "discard_win",
+          "total_fans": 1,
+          "fan_details": [
+            {
+              "name": "底台",
+              "fans": 1
+            }
+          ],
+          "winner_fan_results": {
+            "3": {
+              "seat": 3,
+              "total_fans": 1,
+              "fan_details": [
+                {
+                  "name": "底台",
+                  "fans": 1
+                }
+              ]
+            }
+          },
+          "score_delta": {
+            "0": -100,
+            "1": 0,
+            "2": 0,
+            "3": 100
+          },
+          "scores_dict": {
+            "0": 19900,
+            "1": 20000,
+            "2": 20000,
+            "3": 20100
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 4,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 4,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 4,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 4,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 5,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 5,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 5,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 5,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 6,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 6,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 6,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 6,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 7,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 7,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 7,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 7,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 8,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 8,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 8,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 8,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 9,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 9,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 9,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 9,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 10,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 10,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 10,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 10,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 11,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 11,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 11,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 11,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 12,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 12,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 12,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 12,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 13,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 13,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 13,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 13,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 14,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 14,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 14,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 14,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 15,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 15,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 15,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 15,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 16,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 16,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 16,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 16,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 17,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 17,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 17,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 17,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 18,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 18,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 18,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [
+            2
+          ],
+          "loser_seat": null,
+          "win_type": "self_draw",
+          "total_fans": 2,
+          "fan_details": [
+            {
+              "name": "底台",
+              "fans": 1
+            },
+            {
+              "name": "自摸",
+              "fans": 1
+            }
+          ],
+          "winner_fan_results": {
+            "2": {
+              "seat": 2,
+              "total_fans": 2,
+              "fan_details": [
+                {
+                  "name": "底台",
+                  "fans": 1
+                },
+                {
+                  "name": "自摸",
+                  "fans": 1
+                }
+              ]
+            }
+          },
+          "score_delta": {
+            "0": -200,
+            "1": -200,
+            "2": 600,
+            "3": -200
+          },
+          "scores_dict": {
+            "0": 19800,
+            "1": 19800,
+            "2": 20600,
+            "3": 19800
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 18,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 19,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 19,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 19,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 19,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 20,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 20,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 20,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 20,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 21,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 21,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 21,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 21,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 22,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 22,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 22,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 22,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 23,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 23,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 23,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 23,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 24,
+          "agent_seat": 0,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 24,
+          "agent_seat": 1,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 24,
+          "agent_seat": 2,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      },
+      {
+        "game": {
+          "wall_seed": 24,
+          "agent_seat": 3,
+          "opponents": [
+            "random",
+            "random",
+            "random"
+          ],
+          "dealer": 0
+        },
+        "result": {
+          "round_number": 1,
+          "round_label": "東風場第 1 局",
+          "round_wind": 0,
+          "dealer_seat": 0,
+          "lianzhuang_count": 0,
+          "winner_seats": [],
+          "loser_seat": null,
+          "win_type": "draw",
+          "total_fans": null,
+          "fan_details": [],
+          "winner_fan_results": {},
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "scores_dict": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          }
+        }
+      }
+    ],
+    "errors": []
+  },
+  "model_decisions": 6308,
+  "fallback_decisions": 0,
+  "fallback_reasons": {},
+  "valid_model_run": true
+}

@@ -32,7 +32,7 @@ def prepare_turn(
     guard: StateGuard,
     mapper: Any,
     capture_fn: Callable[[], Any],
-    boxes_fn: Callable[[Any], Sequence[TileBox]],
+    boxes_fn: Callable[[Any], Sequence[TileBox] | None],
     expected_hand: Iterable[int],
     *,
     game_id: str,
