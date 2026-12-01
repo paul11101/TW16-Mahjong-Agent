@@ -1,0 +1,110 @@
+[
+  {
+    "source_frame": "frame_0001.png",
+    "detected_hand_count": 12,
+    "is_valid": false,
+    "can_act": false,
+    "block_reasons": [
+      "Invalid hand count: 12",
+      "Sudden hand count drop: 16 -> 12"
+    ]
+  },
+  {
+    "source_frame": "frame_00010.png",
+    "detected_hand_count": 12,
+    "is_valid": false,
+    "can_act": false,
+    "block_reasons": [
+      "Invalid hand count: 12",
+      "Sudden hand count drop: 16 -> 12"
+    ]
+  },
+  {
+    "source_frame": "frame_00012.png",
+    "detected_hand_count": 13,
+    "is_valid": false,
+    "can_act": false,
+    "block_reasons": [
+      "Sudden hand count drop: 17 -> 13"
+    ]
+  },
+  {
+    "source_frame": "frame_00013.png",
+    "detected_hand_count": 12,
+    "is_valid": false,
+    "can_act": false,
+    "block_reasons": [
+      "Invalid hand count: 12",
+      "Sudden hand count drop: 16 -> 12"
+    ]
+  },
+  {
+    "source_frame": "frame_0002.png",
+    "detected_hand_count": 12,
+    "is_valid": false,
+    "can_act": false,
+    "block_reasons": [
+      "Invalid hand count: 12",
+      "Sudden hand count drop: 16 -> 12"
+    ]
+  },
+  {
+    "source_frame": "frame_0003.png",
+    "detected_hand_count": 12,
+    "is_valid": false,
+    "can_act": false,
+    "block_reasons": [
+      "Invalid hand count: 12",
+      "Sudden hand count drop: 16 -> 12"
+    ]
+  },
+  {
+    "source_frame": "frame_0004.png",
+    "detected_hand_count": 12,
+    "is_valid": false,
+    "can_act": false,
+    "block_reasons": [
+      "Invalid hand count: 12",
+      "Sudden hand count drop: 16 -> 12"
+    ]
+  },
+  {
+    "source_frame": "frame_0005.png",
+    "detected_hand_count": 12,
+    "is_valid": false,
+    "can_act": false,
+    "block_reasons": [
+      "Invalid hand count: 12",
+      "Sudden hand count drop: 16 -> 12"
+    ]
+  },
+  {
+    "source_frame": "frame_0006.png",
+    "detected_hand_count": 12,
+    "is_valid": false,
+    "can_act": false,
+    "block_reasons": [
+      "Invalid hand count: 12",
+      "Sudden hand count drop: 16 -> 12"
+    ]
+  },
+  {
+    "source_frame": "frame_0007.png",
+    "detected_hand_count": 12,
+    "is_valid": false,
+    "can_act": false,
+    "block_reasons": [
+      "Invalid hand count: 12",
+      "Sudden hand count drop: 16 -> 12"
+    ]
+  },
+  {
+    "source_frame": "frame_0009.png",
+    "detected_hand_count": 11,
+    "is_valid": true,
+    "can_act": false,
+    "block_reasons": [
+      "OK"
+    ]
+  }
+]

@@ -20,12 +20,13 @@ class MahjongDetector:
         self.enlarged_pass_gray = {}
         self.base_height = 1980.0
         self.base_scale = 0.4
+        self.clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
 
-    @staticmethod
-    def _small_gray(template, scale):
-        """縮小模板並轉成比對使用的灰階影像。"""
+    def _small_gray(self, template, scale):
+        """縮小模板並轉成比對使用的灰階影像（同步套用 CLAHE 保持特徵域一致）。"""
         resized = cv2.resize(template, (0, 0), fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-        return cv2.cvtColor(resized, cv2.COLOR_BGR2GRAY) if resized.ndim == 3 else resized
+        gray = cv2.cvtColor(resized, cv2.COLOR_BGR2GRAY) if resized.ndim == 3 else resized
+        return self.clahe.apply(gray)
 
     def _update_template_cache(self, current_scale):
         """ 當解析度比例不變時，100% 重用記憶體快取，並預先轉為單通道灰階 """
@@ -34,7 +35,7 @@ class MahjongDetector:
                 name: self._small_gray(template, current_scale)
                 for name, template in self.templates.items()
             }
-            # 2880×1575 日誌截圖中的取消按鈕比原模板大約 10%。
+            # 2880x1575 日誌截圖中的取消按鈕比原模板大約 10%。
             cancel = self.templates.get("btn_pass")
             if cancel is not None:
                 large = cv2.resize(cancel, (0, 0), fx=1.1, fy=1.1, interpolation=cv2.INTER_LINEAR)
@@ -58,7 +59,7 @@ class MahjongDetector:
         if not larger_matches:
             return buttons
         return nms_1d_x([b for b in buttons if b["name"] != "btn_pass"] + larger_matches)
-    
+
     def detect_animation(self, image, anim_keys, threshold=0.70, current_scale=0.4):
         if not anim_keys:
             return False, []
@@ -94,7 +95,7 @@ class MahjongDetector:
         current_scale = calculate_dynamic_scale(img_h, self.base_scale, self.base_height)
         self._update_template_cache(current_scale)
 
-        # 🎯 精準 ROI（buttons 對齊愛台灣麻將右側操作區 top:0.50~0.88, left:0.45~0.92）
+        # 🎯 精準 ROI (buttons 對齊愛台灣麻將右側操作區 top:0.50~0.88, left:0.45~0.92)
         ROIS = {
             'hand': {'top': int(img_h * 0.68), 'left': 0, 'width': img_w, 'height': int(img_h * 0.32)},
             'flower': {'top': int(img_h * 0.45), 'left': 0, 'width': img_w, 'height': int(img_h * 0.55)},
@@ -114,7 +115,7 @@ class MahjongDetector:
         hand_cards = match_templates_in_crop(image, ROIS['hand'], self.small_templates_gray, self.templates, normal_card_keys, self.default_threshold, current_scale)
         flower_cards = match_templates_in_crop(image, ROIS['flower'], self.small_templates_gray, self.templates, flower_card_keys, self.default_threshold, current_scale)
 
-        # ⚡ 動作按鈕每幀必測，閾值 0.55 兼顧半透明底色按鈕（如 btn_chi）
+        # ⚡ 動作按鈕每幀必測，閾值 0.55 兼顧半透明底色按鈕 (如 btn_chi)
         buttons = self._detect_buttons(image, ROIS['buttons'], button_keys, current_scale)
 
         verification = self.verifier.update(hand_cards)
@@ -133,8 +134,8 @@ class MahjongDetector:
             'melds': melds,
             'action_buttons': buttons,
             'verification': verification,
-            'is_animating': is_animating,
             'active_animations': active_animations,
+            'is_animating': is_animating,
             'is_my_turn': is_my_turn,
             'in_settlement': in_settlement,
             'validity': validity,
