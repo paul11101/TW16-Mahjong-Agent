@@ -15,7 +15,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any, Callable
 
 from src.common.events import EventSource, EventType, create_event, event_from_model
@@ -66,6 +66,7 @@ def to_schema_action(action: StrategyLegalAction) -> SchemaLegalAction:
         action_id=action.id,
         action_type=action.action,
         tile_ids=tile_ids,
+        target_tile_id=action.tile if action.action == ActionType.CHI else None,
         parameters=parameters,
     )
 
@@ -174,19 +175,28 @@ def run_discard_turn(
     retry: Any | None = None,
     already_done: Callable[[], bool] | None = None,
     button_mapper: ButtonMapper | None = None,
+    remaining_tiles_known: bool = True,
 ) -> TurnResult:
     """跑一次自己回合（出牌；有傳 button_mapper 時也支援自摸胡與槓）。失敗也會留下回執與 JSONL，不會直接拋錯。
 
     button_mapper 為 None：只提供出牌（舊行為）。
     有傳：胡、槓只有「按鈕可點」才會成為候選；選到胡／槓時走按鈕點擊（多組槓會先點按鈕再選組合）。
+    純截圖未辨識剩餘牌數時，傳 remaining_tiles_known=False，策略與日誌都記為未知。
     """
     policy = policy or BaselinePolicy()
     hand = list(state.players[seat].hand)
     observation = game_state_to_observation(state, seat=seat)
+    if not remaining_tiles_known:
+        observation = replace(observation, remaining_tiles=None)
 
     state_event = _log_state(
         logger, game_id, ids,
-        {"seat": seat, "current_turn": state.current_turn, "hand": hand, "wall_count": state.wall_count},
+        {
+            "seat": seat,
+            "current_turn": state.current_turn,
+            "hand": hand,
+            "wall_count": observation.remaining_tiles,
+        },
     )
 
     # 規則模組在沒有可打的牌時會拋 ValueError，視同沒有合法動作

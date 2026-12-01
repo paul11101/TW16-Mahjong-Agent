@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import time
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -205,7 +206,9 @@ def main() -> int:
                 legal = actions_to_legal_actions(
                     LegalActionGenerator().get_turn_player_actions(hand=list(hand))
                 )
-                decision = policy.decide(game_state_to_observation(state, seat=SEAT), legal)
+                # 截圖目前未辨識剩餘牌數，預覽和正式出牌都保留未知。
+                observation = replace(game_state_to_observation(state, seat=SEAT), remaining_tiles=None)
+                decision = policy.decide(observation, legal)
                 plan = plan_discard_click(decision, mapper, region)
                 print(f"策略選擇：{decision.action.id}（{decision.reason}）")
                 print(f"  frame {plan.frame_point} -> 螢幕 {plan.screen_point}")
@@ -241,6 +244,7 @@ def main() -> int:
                 game_id=game_id, ids=EventIds(), logger=logger, policy=policy,
                 foreground_check=session.locator.is_foreground,
                 verifier=verifier, retry=retry,
+                remaining_tiles_known=False,
             )
         finally:
             controller.stop()
