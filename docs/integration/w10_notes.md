@@ -19,12 +19,8 @@
 | 失敗分析（可多批） | `python -m src.control.failure_analysis logs --batch w10_base w10_bc_v1 --out logs\w10_analysis.txt` |
 | 性能報告（Markdown） | `python -m src.control.perf_report --batch w10_base w10_bc_v1 --out docs\integration\w10_perf_report.md` |
 | 策略比較頁 | 瀏覽器開 `http://127.0.0.1:8000/dashboard`，捲到「策略比較」 |
-| 固定牌山對戰評測（Dummy sanity check） | `python scripts\eval_bc_agent.py --agent baseline --cycles 1 --lineup baseline_3 --output reports\eval_smoke.json` |
-| BC v1 對戰評測 | `python scripts\eval_bc_agent.py --agent model --checkpoint models\bc_v1.pt --model-version bc_v1` |
 
 批次實機前：`uvicorn test_interface.app:app`，瀏覽器開 `http://127.0.0.1:8000/?scenario=game`（Ctrl+F5，不要最小化）。
-
-評測器設定在 `configs\eval_suite.json`：同一個 wall seed 會讓受測 Agent 輪坐東、南、西、北；預設對手陣容包含 Baseline、固定種子的隨機策略、積極鳴牌、門清防守、平衡及混合策略。JSON 報告提供總表與各陣容摘要；CSV 每列是一局，方便另行篩選和比較。流局聽牌率以流局局數為分母；平均台數同時提供「每次胡牌」與「每局」口徑。失敗牌局不計入勝率、得分及台數分母，但已發生的非法動作仍保留在報告中。
 
 ## 2. W10 交付
 
@@ -99,6 +95,8 @@ V2（`model_bc_v2-9eda083d`，n = 428）：
 - 同步動作確認 p95 1181 ms，比 V1 的 403 ms 高 778 ms，但**不是 V2 造成**：決策只多 0.12 ms；baseline 批次 p95 也是 1125 ms，W8 三批也出現 404／1144／1152 ms 的跳動。較合理的解釋是 p95 在約 400 ms 與約 1150 ms 兩種水位間跳動，取決於落在約 1.2 秒的慢動作是否超過 5%。這是推測，驗證方式見第 5 節。
 - Agent 胡牌 4／20、流局 16／20（V1 為 1／20、19／20）。方向與 W9 發現的「bc_v1 棄牌弱」一致，但 20 局統計意義很弱，**不作牌力結論**，牌力以策略端 1,000 局評測為準。
 - `torch.jit.load` 出現 `FutureWarning`（建議改 `torch.export`），目前仍可用。
+- `training.json`（V2）：`model_sha256` 前 8 碼 `9eda083d` 與整合端記錄的 `strategy_version`（`model_bc_v2-9eda083d`）一致，交付檔與紀錄對得上。訓練 3 epoch、資料集 v1（train 79,840／val 9,774／test 10,298 筆）、匯出誤差 0.0。
+- 驗證集 `choice_accuracy`（合法動作 ≥ 2 個的決策）只有 57.0%，整體 `accuracy` 85.6% 包含只有一個合法動作的決策，數字偏高。`raw_illegal_rate` 約 99.6%，代表模型原始輸出的最高分幾乎都是非法動作，整合端一律只在合法動作中取最高分（W9 規則），不可改成直接取原始 argmax。訓練 loss 仍在下降（val 0.475 → 0.434 → 0.414），仍是早期訓練，教師是 baseline，所以牌力上限預期接近 baseline，與 20 局胡牌率 4／20 的方向一致，但不作結論。
 
 ## 5. 觀察與需要更正的地方
 
@@ -135,7 +133,7 @@ V2 已交付且格式驗證通過（輸入 555 維、輸出 `[1, 125]` float32�
 - 輸入特徵是否仍為 555 維。若加 `last_discard` 之類的新特徵，`Observation` 與 `encode_observation` 要一起改；整合端可提供反應事件裡的 `last_discard.player_id`、`tile_id`。
 - 輸出是否仍為 `float32 [B, 125]` 原始 logits（無 softmax）。三種槓若改成各自獨立的輸出，動作表、mask、資料標籤要一起更新。
 - 匯出格式是否仍為 TorchScript。若改 ONNX 或 `torch.export`，整合端只需新增一個 backend 類別。
-- `training.json` 請直接寫入 `torch.__version__`（W9 已提過，尚未做）。
+- `training.json` 已寫入 `torch_version`（V2：2.14.0+cpu）、`output_type`（raw_logits）、`export_max_abs_error`（0.0），W9 的要求已完成。
 - 聽牌維持率列為評測指標（W9 建議，W10 請同步列出）。
 - `torch.jit.load` 現在會出 `FutureWarning`，建議改 `torch.export`。若正式版要改，請事先通知，整合端只需新增一個 backend 類別。
 
