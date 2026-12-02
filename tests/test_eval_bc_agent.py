@@ -4,6 +4,7 @@ from src.common.schemas import ActionType
 from src.rules.rule import RulesetConfig
 from src.strategy.baseline import BaselinePolicy
 from src.strategy.interfaces import Decision, LegalAction, Observation
+from scripts import eval_bc_agent
 from scripts.eval_bc_agent import (
     GuardedAgent,
     _make_opponent,
@@ -102,6 +103,9 @@ def test_one_complete_rotation_exports_json_ready_rows_and_csv(tmp_path):
     assert report["planned_games"] == report["completed_games"] == 4
     assert report["failed_games"] == 0
     assert report["summary"]["games"] == 4
+    assert report["summary"]["mean_fans_per_game"] == (
+        report["summary"]["total_fans"] / report["summary"]["games"]
+    )
     assert all(
         sum(row["score_delta"].values()) == 0
         for row in report["games"]
@@ -114,3 +118,30 @@ def test_one_complete_rotation_exports_json_ready_rows_and_csv(tmp_path):
     assert len(csv_text.splitlines()) == 5
 
     json.dumps(report, ensure_ascii=False)
+
+
+def test_illegal_actions_are_kept_when_a_game_later_fails(monkeypatch):
+    suite = load_eval_suite("configs/eval_suite.json")
+    pass_action = LegalAction("pass", ActionType.PASS)
+
+    def fail_after_invalid_action(state, policies, config, **kwargs):
+        assert state is not None
+        assert isinstance(config, RulesetConfig)
+        assert kwargs["max_steps"] == 500
+        candidate = next(policy for policy in policies if policy.label == "InvalidAgent")
+        candidate.decide(None, (pass_action,))
+        raise RuntimeError("injected failure")
+
+    monkeypatch.setattr(eval_bc_agent, "play_round", fail_after_invalid_action)
+    report = run_evaluation(
+        suite,
+        agent=InvalidAgent(),
+        lineups=["baseline_3"],
+        wall_seeds=[suite.wall_seeds[0]],
+    )
+
+    assert report["completed_games"] == 0
+    assert report["failed_games"] == 4
+    assert report["summary"]["illegal_actions"] == 4
+    assert report["summary"]["agent_illegal_actions"] == 4
+    assert report["games"][0]["illegal_actions"][0]["requested"]["id"] == "invalid"

@@ -427,7 +427,12 @@ def _new_row_error(
     agent_seat: int,
     dealer_seat: int,
     error: Exception,
+    *,
+    guards: Sequence[GuardedAgent] = (),
 ) -> dict[str, object]:
+    illegal_actions = [
+        item for guard in guards for item in guard.illegal_actions
+    ]
     return {
         "agent": agent_name,
         "lineup": lineup.name,
@@ -444,9 +449,12 @@ def _new_row_error(
         "agent_score_delta": None,
         "draw_tenpai": None,
         "tenpai_by_seat": {},
-        "illegal_action_count": 0,
-        "agent_illegal_action_count": 0,
-        "illegal_actions": [],
+        "illegal_action_count": len(illegal_actions),
+        "agent_illegal_action_count": (
+            len(guards[agent_seat].illegal_actions)
+            if len(guards) == 4 else 0
+        ),
+        "illegal_actions": illegal_actions,
         "opponents": [],
         "winner_seats": [],
         "winners": [],
@@ -462,6 +470,10 @@ def _new_row_error(
 
 def _summarize(rows: Sequence[dict[str, object]]) -> dict[str, int | float]:
     valid = [row for row in rows if row["outcome"] != "failed"]
+    illegal_actions = sum(int(row["illegal_action_count"]) for row in rows)
+    agent_illegal_actions = sum(
+        int(row["agent_illegal_action_count"]) for row in rows
+    )
     if not valid:
         return {
             "games": 0,
@@ -473,10 +485,11 @@ def _summarize(rows: Sequence[dict[str, object]]) -> dict[str, int | float]:
             "draw_tenpai_rate": 0.0,
             "total_fans": 0,
             "mean_fans_per_win": 0.0,
+            "mean_fans_per_game": 0.0,
             "total_score_delta": 0,
             "mean_score_delta": 0.0,
-            "illegal_actions": 0,
-            "agent_illegal_actions": 0,
+            "illegal_actions": illegal_actions,
+            "agent_illegal_actions": agent_illegal_actions,
             "win_rate": 0.0,
             "self_draw_rate": 0.0,
             "deal_in_rate": 0.0,
@@ -498,12 +511,11 @@ def _summarize(rows: Sequence[dict[str, object]]) -> dict[str, int | float]:
         "draw_tenpai_rate": tenpai_draws / len(draws) if draws else 0.0,
         "total_fans": total_fans,
         "mean_fans_per_win": total_fans / len(wins) if wins else 0.0,
+        "mean_fans_per_game": total_fans / games,
         "total_score_delta": score,
         "mean_score_delta": score / games,
-        "illegal_actions": sum(int(row["illegal_action_count"]) for row in valid),
-        "agent_illegal_actions": sum(
-            int(row["agent_illegal_action_count"]) for row in valid
-        ),
+        "illegal_actions": illegal_actions,
+        "agent_illegal_actions": agent_illegal_actions,
         "win_rate": len(wins) / games,
         "self_draw_rate": sum(bool(row["agent_self_draw"]) for row in valid) / games,
         "deal_in_rate": sum(bool(row["agent_deal_in"]) for row in valid) / games,
@@ -559,6 +571,7 @@ def run_evaluation(
         for wall_seed in selected_seeds:
             for agent_seat in range(4):
                 counters_before = _model_counters(agent)
+                guards: list[GuardedAgent] = []
                 try:
                     state = _make_game_state(
                         wall_seed, suite.dealer_seat, game_config,
@@ -603,6 +616,7 @@ def run_evaluation(
                         agent_seat,
                         suite.dealer_seat,
                         error,
+                        guards=guards,
                     )
                     if agent is not None:
                         row["model_counters_delta"] = {

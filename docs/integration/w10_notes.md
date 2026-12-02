@@ -19,8 +19,12 @@
 | 失敗分析（可多批） | `python -m src.control.failure_analysis logs --batch w10_base w10_bc_v1 --out logs\w10_analysis.txt` |
 | 性能報告（Markdown） | `python -m src.control.perf_report --batch w10_base w10_bc_v1 --out docs\integration\w10_perf_report.md` |
 | 策略比較頁 | 瀏覽器開 `http://127.0.0.1:8000/dashboard`，捲到「策略比較」 |
+| 固定牌山對戰評測（Dummy sanity check） | `python scripts\eval_bc_agent.py --agent baseline --cycles 1 --lineup baseline_3 --output reports\eval_smoke.json` |
+| BC v1 對戰評測 | `python scripts\eval_bc_agent.py --agent model --checkpoint models\bc_v1.pt --model-version bc_v1` |
 
 批次實機前：`uvicorn test_interface.app:app`，瀏覽器開 `http://127.0.0.1:8000/?scenario=game`（Ctrl+F5，不要最小化）。
+
+評測器設定在 `configs\eval_suite.json`：同一個 wall seed 會讓受測 Agent 輪坐東、南、西、北；預設對手陣容包含 Baseline、固定種子的隨機策略、積極鳴牌、門清防守、平衡及混合策略。JSON 報告提供總表與各陣容摘要；CSV 每列是一局，方便另行篩選和比較。流局聽牌率以流局局數為分母；平均台數同時提供「每次胡牌」與「每局」口徑。失敗牌局不計入勝率、得分及台數分母，但已發生的非法動作仍保留在報告中。
 
 ## 2. W10 交付
 
