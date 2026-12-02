@@ -1,7 +1,8 @@
 from dataclasses import dataclass
+from random import Random
 from typing import Sequence
 
-from src.rules.game_state import GameState, PlayerState
+from src.rules.game_state import GameState, PlayerState, create_shuffled_wall
 from src.rules.rule import RulesetConfig
 from .action_policy import ActionPolicy
 from .baseline import RandomPolicy
@@ -56,10 +57,10 @@ def build_evaluation_games(
 def make_game_state(game: EvaluationGame, config: RulesetConfig | None = None) -> GameState:
     state = GameState(
         game_id = f"eval_{game.wall_seed}_seat_{game.agent_seat}",
-        wall_seed = game.wall_seed,
         dealer = game.dealer,
         players = {seat: PlayerState(seat_id = seat) for seat in range(4)},
-        # wall_seed 由 GameState 使用獨立 random.Random；策略決策不會消耗牌山亂數
+        # 牌山使用獨立亂數源，不受策略決策或全域亂數影響
+        wall = create_shuffled_wall(Random(game.wall_seed)),
     )
 
     state.deal(config or RulesetConfig())
