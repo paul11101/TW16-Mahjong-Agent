@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "dealer_seat": 0,
+  "wall_seeds": [
+    20261201,
+    20261202,
+    20261203,
+    20261204,
+    20261205,
+    20261206,
+    20261207,
+    20261208,
+    20261209,
+    20261210,
+    20261211,
+    20261212,
+    20261213,
+    20261214,
+    20261215,
+    20261216,
+    20261217,
+    20261218,
+    20261219,
+    20261220,
+    20261221,
+    20261222,
+    20261223,
+    20261224,
+    20261225
+  ],
+  "weighted_styles": {
+    "aggressive": {
+      "baseline_weight": 0.25,
+      "shanten_weight": 1.0,
+      "chi_bias": 2.0,
+      "pong_bias": 2.0,
+      "kong_bias": 1.5,
+      "honor_keep_weight": 0.0,
+      "safe_tile_weight": 0.0
+    },
+    "menzen_defensive": {
+      "baseline_weight": 0.5,
+      "shanten_weight": 0.5,
+      "chi_bias": -2.0,
+      "pong_bias": -1.5,
+      "kong_bias": -0.5,
+      "honor_keep_weight": 1.0,
+      "safe_tile_weight": 2.0
+    },
+    "balanced": {
+      "baseline_weight": 1.0,
+      "shanten_weight": 0.25,
+      "chi_bias": 0.25,
+      "pong_bias": 0.25,
+      "kong_bias": 0.25,
+      "honor_keep_weight": 0.1,
+      "safe_tile_weight": 0.25
+    }
+  },
+  "opponent_lineups": [
+    {
+      "name": "baseline_3",
+      "description": "三家牌效率 Baseline",
+      "opponents": [
+        {"policy": "baseline", "seed": 101},
+        {"policy": "baseline", "seed": 102},
+        {"policy": "baseline", "seed": 103}
+      ]
+    },
+    {
+      "name": "aggressive_3",
+      "description": "三家積極鳴牌型",
+      "opponents": [
+        {"policy": "weighted", "style": "aggressive", "seed": 201},
+        {"policy": "weighted", "style": "aggressive", "seed": 202},
+        {"policy": "weighted", "style": "aggressive", "seed": 203}
+      ]
+    },
+    {
+      "name": "menzen_defensive_3",
+      "description": "三家門清防守型",
+      "opponents": [
+        {"policy": "weighted", "style": "menzen_defensive", "seed": 301},
+        {"policy": "weighted", "style": "menzen_defensive", "seed": 302},
+        {"policy": "weighted", "style": "menzen_defensive", "seed": 303}
+      ]
+    },
+    {
+      "name": "balanced_3",
+      "description": "三家平衡標準型",
+      "opponents": [
+        {"policy": "weighted", "style": "balanced", "seed": 401},
+        {"policy": "weighted", "style": "balanced", "seed": 402},
+        {"policy": "weighted", "style": "balanced", "seed": 403}
+      ]
+    },
+    {
+      "name": "mixed_styles",
+      "description": "積極、門清防守、平衡混合陣容",
+      "opponents": [
+        {"policy": "weighted", "style": "aggressive", "seed": 501},
+        {"policy": "weighted", "style": "menzen_defensive", "seed": 502},
+        {"policy": "weighted", "style": "balanced", "seed": 503}
+      ]
+    },
+    {
+      "name": "seeded_random_3",
+      "description": "三家固定種子隨機策略，供 sanity check",
+      "opponents": [
+        {"policy": "random", "seed": 601},
+        {"policy": "random", "seed": 602},
+        {"policy": "random", "seed": 603}
+      ]
+    }
+  ]
+}

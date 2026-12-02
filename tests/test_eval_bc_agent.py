@@ -1,0 +1,116 @@
+import json
+
+from src.common.schemas import ActionType
+from src.rules.rule import RulesetConfig
+from src.strategy.baseline import BaselinePolicy
+from src.strategy.interfaces import Decision, LegalAction, Observation
+from scripts.eval_bc_agent import (
+    GuardedAgent,
+    _make_opponent,
+    _make_game_state,
+    _write_csv,
+    load_eval_suite,
+    run_evaluation,
+)
+
+
+class InvalidAgent:
+    def decide(self, observation, legal_actions):
+        return LegalAction("invalid", ActionType.DISCARD, 33)
+
+
+def test_eval_suite_loads_fixed_seeds_and_all_required_lineups():
+    suite = load_eval_suite("configs/eval_suite.json")
+
+    assert len(suite.wall_seeds) == 25
+    assert {lineup.name for lineup in suite.lineups} == {
+        "baseline_3",
+        "aggressive_3",
+        "menzen_defensive_3",
+        "balanced_3",
+        "mixed_styles",
+        "seeded_random_3",
+    }
+
+
+def test_seeded_random_opponents_replay_the_same_actions():
+    suite = load_eval_suite("configs/eval_suite.json")
+    spec = next(
+        lineup.opponents[0]
+        for lineup in suite.lineups
+        if lineup.name == "seeded_random_3"
+    )
+    left = _make_opponent(spec, suite, wall_seed=13, seat=2)
+    right = _make_opponent(spec, suite, wall_seed=13, seat=2)
+    observation = Observation(
+        (0, 1, 2), ((),) * 4, ((),) * 4, ((),) * 4, 0, 0,
+    )
+    actions = (
+        LegalAction("discard_0", ActionType.DISCARD, 0),
+        LegalAction("discard_1", ActionType.DISCARD, 1),
+    )
+
+    assert [
+        left.decide(observation, actions).action
+        for _ in range(20)
+    ] == [
+        right.decide(observation, actions).action
+        for _ in range(20)
+    ]
+
+
+def test_illegal_action_guard_intercepts_and_records_output():
+    guard = GuardedAgent(InvalidAgent(), seat=2, label="candidate")
+    pass_action = LegalAction("pass", ActionType.PASS)
+
+    decision = guard.decide(None, (pass_action,))
+
+    assert isinstance(decision, Decision)
+    assert decision.action == pass_action
+    assert len(guard.illegal_actions) == 1
+    assert guard.illegal_actions[0]["seat"] == 2
+
+
+def test_same_wall_seed_recreates_initial_hands_and_wall():
+    suite = load_eval_suite("configs/eval_suite.json")
+    first = _make_game_state(
+        suite.wall_seeds[0], suite.dealer_seat, RulesetConfig(),
+    )
+    second = _make_game_state(
+        suite.wall_seeds[0], suite.dealer_seat, RulesetConfig(),
+    )
+
+    assert first.wall == second.wall
+    assert {
+        seat: player.hand for seat, player in first.players.items()
+    } == {
+        seat: player.hand for seat, player in second.players.items()
+    }
+
+
+def test_one_complete_rotation_exports_json_ready_rows_and_csv(tmp_path):
+    suite = load_eval_suite("configs/eval_suite.json")
+    report = run_evaluation(
+        suite,
+        agent=BaselinePolicy(),
+        agent_name="dummy-baseline",
+        lineups=["baseline_3"],
+        wall_seeds=[suite.wall_seeds[0]],
+        max_steps=500,
+    )
+
+    assert report["planned_games"] == report["completed_games"] == 4
+    assert report["failed_games"] == 0
+    assert report["summary"]["games"] == 4
+    assert all(
+        sum(row["score_delta"].values()) == 0
+        for row in report["games"]
+    )
+
+    csv_path = tmp_path / "eval.csv"
+    _write_csv(csv_path, report["games"])
+    csv_text = csv_path.read_text(encoding="utf-8-sig")
+    assert "agent_score_delta" in csv_text
+    assert len(csv_text.splitlines()) == 5
+
+    json.dumps(report, ensure_ascii=False)
