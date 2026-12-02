@@ -58,7 +58,6 @@ Thumbs.db
 exports/*
 scripts/*
 !scripts/generate_batch_data.py
-!scripts/run_eval_benchmark.py
 !scripts/validate_dataset.py
 
 simulation.log
