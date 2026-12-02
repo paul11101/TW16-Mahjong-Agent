@@ -30,3 +30,5 @@
 
 - [bc_v1 千局報告](../reports/bc_v1_eval_20261201_194358_682638.json)
 - [bc_v2 千局報告](../reports/bc_v2_eval_20261201_194543_609725.json)
+- [BC v2 積極型／門清防守型試跑摘要](w10_bc_opponent_style_pilot_20261203.md)
+- [BC v2 積極型／門清防守型逐局 JSON](../reports/bc_v2_style_pilot_5seeds_20261203.json)

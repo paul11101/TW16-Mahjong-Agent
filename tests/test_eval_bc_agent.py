@@ -106,6 +106,15 @@ def test_one_complete_rotation_exports_json_ready_rows_and_csv(tmp_path):
     assert report["summary"]["mean_fans_per_game"] == (
         report["summary"]["total_fans"] / report["summary"]["games"]
     )
+    metadata = report["metadata"]
+    assert metadata["model_version"] == "dummy-baseline"
+    assert metadata["completed_games"] == 4
+    assert metadata["fallback_count"] == 0
+    assert metadata["opponent_lineup"][0]["name"] == "baseline_3"
+    assert metadata["opponent_lineup"][0]["opponents"][0]["policy"] == "baseline"
+    assert metadata["win_rate"] == report["summary"]["win_rate"]
+    assert metadata["draw_tenpai"] == report["summary"]["draw_tenpai"]
+    assert metadata["draw_tenpai_rate"] == report["summary"]["draw_tenpai_rate"]
     assert all(
         sum(row["score_delta"].values()) == 0
         for row in report["games"]
@@ -118,6 +127,34 @@ def test_one_complete_rotation_exports_json_ready_rows_and_csv(tmp_path):
     assert len(csv_text.splitlines()) == 5
 
     json.dumps(report, ensure_ascii=False)
+
+
+def test_report_metadata_records_weighted_opponent_parameters():
+    suite = load_eval_suite("configs/eval_suite.json")
+    report = run_evaluation(
+        suite,
+        agent=BaselinePolicy(),
+        agent_name="dummy-baseline",
+        lineups=["aggressive_3"],
+        wall_seeds=[suite.wall_seeds[0]],
+    )
+
+    metadata = report["metadata"]
+    assert metadata["eval_env_version"] == "1.0.0"
+    assert metadata["ruleset_version"] == "1.0.0"
+    assert metadata["wall_seeds"] == [suite.wall_seeds[0]]
+    opponents = metadata["opponent_lineup"][0]["opponents"]
+    assert opponents[0]["policy"] == "weighted"
+    assert opponents[0]["style"] == "aggressive"
+    assert opponents[0]["style_parameters"] == {
+        "baseline_weight": 0.25,
+        "shanten_weight": 1.0,
+        "chi_bias": 2.0,
+        "pong_bias": 2.0,
+        "kong_bias": 1.5,
+        "honor_keep_weight": 0.0,
+        "safe_tile_weight": 0.0,
+    }
 
 
 def test_illegal_actions_are_kept_when_a_game_later_fails(monkeypatch):

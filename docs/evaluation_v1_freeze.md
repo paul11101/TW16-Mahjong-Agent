@@ -2,7 +2,9 @@
 
 ## 固定版本
 
-- 評測環境提交：`6328d119a72d15e775803721c6d1b9d9a38feb72`
+- 評測環境版本：`EVAL_ENV_VERSION = 1.0.0`
+- 評測器程式凍結提交：`6328d119a72d15e775803721c6d1b9d9a38feb72`
+- 本次工作開始時的 Repository HEAD：`976c323b232f8f0e87ff83eff9c3e2876ed22397`
 - Repository：`paul11101/TW16-Mahjong-Agent`
 - 評測腳本：`scripts/eval_bc_agent.py`
 - 評測設定：`configs/eval_suite.json`
@@ -11,7 +13,7 @@
 - 固定座位輪換：東、南、西、北，每個 `wall_seed` 輪換 4 局
 - 固定牌山：使用設定檔中的 25 個 seed；長度千局資料由 `0..249` 的固定 seed 與座位輪換產生
 
-評測提交是將對手設定、座位輪換與新增的非法動作統計收斷在 `6328d11`。之後的版本若只修改文件或無關程式，不應沿用本環境時直接稱為新的評測環境；重新凍結時要更新本文件的 commit。
+評測提交是將對手設定、座位輪換與新增的非法動作統計收斂在 `6328d11`。之後的版本若只修改文件或無關程式，不應沿用本環境時直接稱為新的評測環境；重新凍結時要更新本文件的 commit。本次新增報告 metadata 的程式變更尚未提交；正式封存此變更時，需以包含該變更的 commit 更新凍結提交。
 
 ## 評測設定包含
 
@@ -90,40 +92,51 @@ python scripts\eval_bc_agent.py --agent baseline --lineup mixed_styles --cycles 
 - `menzen_defensive_3`：三家門清防守型。
 
 每個陣容各有 25 × 4 = 100 局；合計 200 局。待測座位輪換東、南、西、北，莊家固定為座位 0。
-兩組報告應逐一比較：
-
-- `agent_deal_in`：待測模型放槍次數與放槍率。
-- `draw_tenpai`：流局時待測模型是否聽牌。
-- `summary.deal_in_rate`
-- `summary.draw_tenpai_rate`
-
-重跑命令：
+同一個命令會在一份報告中產出兩組結果，並在頂層 `metadata` 記錄模型／評測／規則版本、完整對手參數、固定種子、完成局數、代打與非法動作攔截次數，以及勝率、自摸率、放槍率、流局聽牌局數與比率、平均淨得分。`fallback_count` 定義為模型 fallback 次數加上待測模型非法動作攔截次數；兩個分項與所有座位的非法動作攔截數也會分開記錄。逐局 `games` 則保留 `draw_tenpai` 與對手實際 seed。
 
 ```powershell
-# 積極鳴牌型
 python scripts\eval_bc_agent.py `
   --agent model `
   --checkpoint models\bc_v2.pt `
   --model-version bc_v2 `
   --suite configs\eval_suite.json `
   --lineup aggressive_3 `
+  --lineup menzen_defensive_3 `
   --cycles 25 `
-  --output reports\bc_v2_aggressive_eval_v1.json `
-  --csv reports\bc_v2_aggressive_eval_v1.csv
+  --output reports\w10_day4_v2_vs_opponents.json `
+  --csv reports\w10_day4_v2_vs_opponents.csv
+```
 
-# 門清防守型
+確認規則測試並以相同 checkpoint、種子及陣容重跑，再比對 JSON 雜湊以驗證逐位元可重現：
+
+```powershell
+python -m pytest tests\test_eval_bc_agent.py tests\test_ruleset_version.py
 python scripts\eval_bc_agent.py `
   --agent model `
   --checkpoint models\bc_v2.pt `
   --model-version bc_v2 `
   --suite configs\eval_suite.json `
+  --lineup aggressive_3 `
   --lineup menzen_defensive_3 `
   --cycles 25 `
-  --output reports\bc_v2_menzen_defensive_eval_v1.json `
-  --csv reports\bc_v2_menzen_defensive_eval_v1.csv
+  --output reports\w10_day4_v2_vs_opponents_recheck.json `
+  --csv reports\w10_day4_v2_vs_opponents_recheck.csv
+if ((Get-FileHash reports\w10_day4_v2_vs_opponents.json).Hash -ne (Get-FileHash reports\w10_day4_v2_vs_opponents_recheck.json).Hash) { throw "Evaluation JSON is not reproducible" }
 ```
 
-目前工作區沒有 `models\bc_v2.pt`，因此尚未產出這兩份實測 JSON；下列結論在兩份報告產出前均不得聲稱已驗證：
+報告產出後，比較 `agent_deal_in`、`draw_tenpai`、`summary.deal_in_rate` 及 `summary.draw_tenpai_rate`。目前工作區沒有 `models\bc_v2.pt`（檔案被 `.gitignore` 排除，且目前沒有可用 checkpoint），因此本次無法執行 BC v2 對照實驗，也未產生 `w10_day4_v2_vs_opponents.json`。不可用 baseline、舊的固定隨機對手報告或空白／合成數值替代。取得 BC v2 TorchScript checkpoint 後，依上方命令實跑，再以報告中的實際數據更新觀察。以下結論目前均尚未驗證：
+
+| 指標 | Aggressive | Menzen / Defensive |
+|---|---:|---:|
+| 完成局數 | 未執行 | 未執行 |
+| fallback／非法動作攔截 | 未執行 | 未執行 |
+| 胡牌率／自摸率 | 未執行 | 未執行 |
+| 放槍次數／放槍率 | 未執行 | 未執行 |
+| 流局次數 | 未執行 | 未執行 |
+| 流局聽牌局數／聽牌率 | 未執行 | 未執行 |
+| 平均每局淨得分 | 未執行 | 未執行 |
+
+目前能確認的只有評測設計：兩組共用 `configs/eval_suite.json` 的 25 個固定牌山種子，並各自輪換四個待測座位；沒有 BC v2 權重就不能完成或推論實測結果。既有 1,000 局固定隨機對手資料不是這兩種加權對手的對照結果，不應據此判斷積極鳴牌或門清防守造成的行為差異。
 
 1. 積極鳴牌型與門清防守型哪一種使 bc_v2 放槍率較高。
 2. 哪一種對手陣容使 bc_v2 流局聽牌率較高。

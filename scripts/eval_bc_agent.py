@@ -8,7 +8,7 @@ import json
 import random
 import sys
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol, Sequence
@@ -21,7 +21,7 @@ from src.common.schemas import ActionType
 from src.control.model_adapter import build_policy
 from src.rules.game_result import GameResult, WinType
 from src.rules.game_state import GameState, PlayerState, create_shuffled_wall
-from src.rules.rule import RulesetConfig
+from src.rules.rule import RULESET_VERSION, RulesetConfig
 from src.rules.weighted_policy import BOT_STYLE_PRESETS, BotStyleConfig, WeightedPolicyWrapper
 from src.strategy.baseline import BaselinePolicy, RandomPolicy
 from src.strategy.evaluation_game import play_round
@@ -30,6 +30,7 @@ from src.strategy.meld_policy import MeldShantenCalculator
 from src.strategy.shanten import Taiwan16ShantenCalculator
 
 SEAT_NAMES = ("east", "south", "west", "north")
+EVAL_ENV_VERSION = "1.0.0"
 STYLE_PARAMETER_NAMES = frozenset({
     "baseline_weight",
     "shanten_weight",
@@ -522,6 +523,74 @@ def _summarize(rows: Sequence[dict[str, object]]) -> dict[str, int | float]:
     }
 
 
+def _report_metadata(
+    *,
+    agent_name: str,
+    checkpoint_sha256: str | None,
+    suite: EvalSuite,
+    lineups: Sequence[LineupSpec],
+    runs: Sequence[dict[str, object]],
+    summary: dict[str, int | float],
+    wall_seeds: Sequence[int],
+    ruleset: RulesetConfig,
+) -> dict[str, object]:
+    model_fallback_count = sum(
+        int(run["model_counters"]["fallback_decisions"])
+        for run in runs
+    )
+    agent_illegal_action_interceptions = int(summary["agent_illegal_actions"])
+    lineup_metadata = []
+    for lineup in lineups:
+        lineup_metadata.append({
+            "name": lineup.name,
+            "description": lineup.description,
+            "opponents": [
+                {
+                    "policy": opponent.policy,
+                    "style": opponent.style,
+                    "seed": opponent.seed,
+                    "style_parameters": (
+                        asdict(suite.styles[opponent.style])
+                        if opponent.style is not None
+                        else None
+                    ),
+                }
+                for opponent in lineup.opponents
+            ],
+        })
+
+    return {
+        "eval_env_version": EVAL_ENV_VERSION,
+        "ruleset_version": ruleset.ruleset_version or RULESET_VERSION,
+        "model_version": agent_name,
+        "checkpoint_sha256": checkpoint_sha256,
+        "wall_seeds": list(wall_seeds),
+        "dealer_seat": suite.dealer_seat,
+        "seat_rotation": list(range(4)),
+        "opponent_seed_derivation": (
+            "configured_seed + wall_seed * 4 + absolute_seat"
+        ),
+        "opponent_lineup": lineup_metadata,
+        "completed_games": int(summary["games"]),
+        "fallback_count": (
+            model_fallback_count + agent_illegal_action_interceptions
+        ),
+        "model_fallback_count": model_fallback_count,
+        "agent_illegal_action_interceptions": agent_illegal_action_interceptions,
+        "illegal_action_interceptions": int(summary["illegal_actions"]),
+        "wins": int(summary["wins"]),
+        "win_rate": float(summary["win_rate"]),
+        "self_draws": int(summary["self_draws"]),
+        "self_draw_rate": float(summary["self_draw_rate"]),
+        "deal_ins": int(summary["deal_ins"]),
+        "deal_in_rate": float(summary["deal_in_rate"]),
+        "draws": int(summary["draws"]),
+        "draw_tenpai": int(summary["draw_tenpai"]),
+        "draw_tenpai_rate": float(summary["draw_tenpai_rate"]),
+        "mean_score_delta": float(summary["mean_score_delta"]),
+    }
+
+
 def _csv_row(row: dict[str, object]) -> dict[str, object]:
     return {
         field: (
@@ -658,6 +727,7 @@ def run_evaluation(
             "games": rows,
         })
 
+    summary = _summarize(all_rows)
     return {
         "suite_version": 1,
         "agent": agent_name,
@@ -671,9 +741,19 @@ def run_evaluation(
             "opponent_seed_derivation": "configured_seed + wall_seed * 4 + absolute_seat",
         },
         "planned_games": len(all_rows),
-        "completed_games": sum(row["outcome"] != "failed" for row in all_rows),
-        "failed_games": sum(row["outcome"] == "failed" for row in all_rows),
-        "summary": _summarize(all_rows),
+        "completed_games": summary["games"],
+        "failed_games": len(all_rows) - summary["games"],
+        "metadata": _report_metadata(
+            agent_name=agent_name,
+            checkpoint_sha256=getattr(agent, "checkpoint_sha256", None),
+            suite=suite,
+            lineups=selected_lineups,
+            runs=runs,
+            summary=summary,
+            wall_seeds=selected_seeds,
+            ruleset=game_config,
+        ),
+        "summary": summary,
         "opponent_lineups": runs,
         "games": all_rows,
     }
