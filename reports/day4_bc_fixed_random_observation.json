@@ -1,0 +1,67 @@
+{
+  "day": "Day 4",
+  "environment": "evaluation-v1",
+  "report_type": "actual_bc_evaluation_summary",
+  "source_reports": [
+    "reports/bc_v1_eval_20261201_194358_682638.json",
+    "reports/bc_v2_eval_20261201_194543_609725.json"
+  ],
+  "opponent_lineup": {
+    "name": "seeded_random_3",
+    "description": "三家固定種子隨機策略",
+    "reported_in_source": true
+  },
+  "wall_seeds": {
+    "source_range": "0..249",
+    "total_rotation_cycles": 250,
+    "seat_rotation": ["east", "south", "west", "north"]
+  },
+  "models": [
+    {
+      "model_version": "bc_v1",
+      "candidate": "model_bc_v1-b3ce5b31",
+      "model_sha256": "b3ce5b3100e7f06384c7b1757fe10b5786831da69b2f9fdd8dce53daba6e6845",
+      "planned_games": 1000,
+      "completed_games": 1000,
+      "failed_games": 0,
+      "fallback_substitution_count": 0,
+      "wins": 20,
+      "win_rate": 0.02,
+      "deal_ins": 0,
+      "draws": 977,
+      "draw_tenpai_count": null,
+      "draw_tenpai_count_available": false,
+      "total_score": 3800,
+      "mean_score": 3.8
+    },
+    {
+      "model_version": "bc_v2",
+      "candidate": "model_bc_v2-9eda083d",
+      "model_sha256": "9eda083d32bc18b8e2aa39c7f6c6ab6a3b2d95b98784f4d52926161ee648be62",
+      "planned_games": 1000,
+      "completed_games": 1000,
+      "failed_games": 0,
+      "fallback_substitution_count": 0,
+      "wins": 228,
+      "win_rate": 0.228,
+      "deal_ins": 1,
+      "draws": 770,
+      "draw_tenpai_count": null,
+      "draw_tenpai_count_available": false,
+      "total_score": 54400,
+      "mean_score": 54.4
+    }
+  ],
+  "rule_observations": [
+    "在固定牌山種子 0..249、四方位輪換且三家為固定隨機策略的對局中，bc_v1 完成 1,000 局，977 局流局。",
+    "原始 bc_v1 報告只記錄流局 977 局，不包含逐局聽牌人數，因此不能由此 JSON 證實流局時聽牌有幾局。",
+    "bc_v1 沒有放槍；bc_v2 放槍 1 次。",
+    "bc_v2 的胡牌率為 22.8%，較 bc_v1 的 2.0% 明顯提高；平均淨得分較 bc_v1 提高 50.6 分。",
+    "兩版均未發生模型 fallback 代打，因此代打次數為 0。"
+  ],
+  "limitations": [
+    "這份摘要保留實際已跑出的固定隨機策略千局結果，不表示積極鳴牌、門清防守或平衡加權陣容已完成實測。",
+    "這份來源報告未保存 draw_tenpai 或 tenpai_by_seat 欄位；若需要聽牌率，必須使用新版評測腳本重跑並保存該欄位。",
+    "對手配置、牌山清單與統計口徑以 source_reports 與評測凍結說明為準。"
+  ]
+}
