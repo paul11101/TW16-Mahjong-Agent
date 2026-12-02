@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "default_lineup": "standard",
+  "weighted_styles": {
+    "aggressive": {
+      "baseline_weight": 0.25,
+      "shanten_weight": 1.0,
+      "chi_bias": 2.0,
+      "pong_bias": 2.0,
+      "kong_bias": 1.5,
+      "honor_keep_weight": 0.0,
+      "safe_tile_weight": 0.0
+    },
+    "menzen_defensive": {
+      "baseline_weight": 0.5,
+      "shanten_weight": 0.5,
+      "chi_bias": -2.0,
+      "pong_bias": -1.5,
+      "kong_bias": -0.5,
+      "honor_keep_weight": 1.0,
+      "safe_tile_weight": 2.0
+    },
+    "balanced": {
+      "baseline_weight": 1.0,
+      "shanten_weight": 0.25,
+      "chi_bias": 0.25,
+      "pong_bias": 0.25,
+      "kong_bias": 0.25,
+      "honor_keep_weight": 0.1,
+      "safe_tile_weight": 0.25
+    }
+  },
+  "lineups": {
+    "standard": {
+      "description": "原版 Baseline、積極鳴牌與門清防守",
+      "opponents": [
+        {"policy": "baseline", "seed_offset": 11},
+        {"policy": "weighted", "style": "aggressive", "seed_offset": 23},
+        {"policy": "weighted", "style": "menzen_defensive", "seed_offset": 37}
+      ]
+    },
+    "weighted_mix": {
+      "description": "積極鳴牌、門清防守與平衡加權策略",
+      "opponents": [
+        {"policy": "weighted", "style": "aggressive", "seed_offset": 41},
+        {"policy": "weighted", "style": "menzen_defensive", "seed_offset": 53},
+        {"policy": "weighted", "style": "balanced", "seed_offset": 67}
+      ]
+    },
+    "seeded_random": {
+      "description": "固定種子的隨機策略 sanity check",
+      "opponents": [
+        {"policy": "random", "seed_offset": 71},
+        {"policy": "random", "seed_offset": 83},
+        {"policy": "random", "seed_offset": 97}
+      ]
+    }
+  }
+}
