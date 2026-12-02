@@ -82,6 +82,53 @@ python scripts\eval_bc_agent.py --agent baseline --lineup mixed_styles --cycles 
 - 原始報告沒有逐局 `draw_tenpai`／`tenpai_by_seat` 欄位，因此無法從這批 JSON 指出「流局時共有幾局聽牌」；重跑時必須保留這些欄位。
 - 這批實測是固定隨機策略對手，不是新設定檔中的六個加權／Baseline 陣容實測。不要把這批 1,000 局表述成已跑完 `eval_suite.json` 的全部對手。
 
+## 同一個 bc_v2 對不同加權對手的比較
+
+正式比較只接受 `bc_v2` 針對下列兩個陣容使用完全相同的 25 個牌山種子：
+
+- `aggressive_3`：三家積極鳴牌型。
+- `menzen_defensive_3`：三家門清防守型。
+
+每個陣容各有 25 × 4 = 100 局；合計 200 局。待測座位輪換東、南、西、北，莊家固定為座位 0。
+兩組報告應逐一比較：
+
+- `agent_deal_in`：待測模型放槍次數與放槍率。
+- `draw_tenpai`：流局時待測模型是否聽牌。
+- `summary.deal_in_rate`
+- `summary.draw_tenpai_rate`
+
+重跑命令：
+
+```powershell
+# 積極鳴牌型
+python scripts\eval_bc_agent.py `
+  --agent model `
+  --checkpoint models\bc_v2.pt `
+  --model-version bc_v2 `
+  --suite configs\eval_suite.json `
+  --lineup aggressive_3 `
+  --cycles 25 `
+  --output reports\bc_v2_aggressive_eval_v1.json `
+  --csv reports\bc_v2_aggressive_eval_v1.csv
+
+# 門清防守型
+python scripts\eval_bc_agent.py `
+  --agent model `
+  --checkpoint models\bc_v2.pt `
+  --model-version bc_v2 `
+  --suite configs\eval_suite.json `
+  --lineup menzen_defensive_3 `
+  --cycles 25 `
+  --output reports\bc_v2_menzen_defensive_eval_v1.json `
+  --csv reports\bc_v2_menzen_defensive_eval_v1.csv
+```
+
+目前工作區沒有 `models\bc_v2.pt`，因此尚未產出這兩份實測 JSON；下列結論在兩份報告產出前均不得聲稱已驗證：
+
+1. 積極鳴牌型與門清防守型哪一種使 bc_v2 放槍率較高。
+2. 哪一種對手陣容使 bc_v2 流局聽牌率較高。
+3. 放槍率與流局聽牌率是否因對手行為而發生明顯變化。
+
 ## 可重跑驗證
 
 凍結環節至少執行：
