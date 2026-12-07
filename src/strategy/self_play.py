@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from typing import Protocol, Sequence
 
 from src.rules.game_result import GameResult
@@ -5,7 +6,7 @@ from src.rules.rule import RulesetConfig
 from .dataset_builder import DecisionRecord
 from .evaluation_game import play_round
 from .evaluation_plan import EvaluationGame, make_game_state
-from .interfaces import Decision, LegalActions, Observation, Strategy
+from .interfaces import Decision, LegalAction, LegalActions, Observation, Strategy
 
 
 class VersionedStrategy(Strategy, Protocol):
@@ -64,3 +65,44 @@ def record_round(
     result = play_round(state, [recorder] * 4, config)
 
     return result, tuple(recorder.records)
+
+
+@dataclass(frozen=True)
+class SelfPlayTransition:
+    record: DecisionRecord
+    next_observation: Observation | None
+    next_legal_actions: tuple[LegalAction, ...]
+    reward: int
+
+    @property
+    def done(self) -> bool:
+        return self.next_observation is None
+
+
+def record_transitions(
+        game: EvaluationGame,
+        policies: Sequence[VersionedStrategy],
+        config: RulesetConfig | None = None,
+) -> tuple[GameResult, tuple[SelfPlayTransition, ...]]:
+    result, records = record_round(game, policies, config)
+    next_by_seat: dict[int, DecisionRecord] = {}
+    transitions: list[SelfPlayTransition] = []
+
+    # 從局末往前找，分座記住各自的下一次決策
+    for record in reversed(records):
+        seat = record.observation.seat
+        following = next_by_seat.get(seat)
+
+        transitions.append(SelfPlayTransition(
+            record=record,
+            next_observation=following.observation if following is not None else None,
+            next_legal_actions=following.legal_actions if following is not None else (),
+            # 每座只在自己的最後一筆領到該局分差
+            reward=result.score_delta[seat] if following is None else 0,
+        ))
+        next_by_seat[seat] = record
+
+    # 還原四座實際做決策的先後順序
+    transitions.reverse()
+
+    return result, tuple(transitions)
