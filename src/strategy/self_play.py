@@ -1,0 +1,66 @@
+from typing import Protocol, Sequence
+
+from src.rules.game_result import GameResult
+from src.rules.rule import RulesetConfig
+from .dataset_builder import DecisionRecord
+from .evaluation_game import play_round
+from .evaluation_plan import EvaluationGame, make_game_state
+from .interfaces import Decision, LegalActions, Observation, Strategy
+
+
+class VersionedStrategy(Strategy, Protocol):
+    # 每筆決策都記下策略版本，方便追查來源
+    strategy_version: str
+
+
+class _TableRecorder:
+    def __init__(
+            self,
+            policies: Sequence[VersionedStrategy],
+            game_id: str,
+            wall_seed: int,
+            rule_version: str,
+    ):
+        self.policies = tuple(policies)
+        self.game_id = game_id
+        self.wall_seed = wall_seed
+        self.rule_version = rule_version
+        self.records: list[DecisionRecord] = []
+
+    def decide(self, observation: Observation, legal_actions: LegalActions) -> Decision:
+        # 回應別家的捨牌時，依觀測座位選出回應者的策略
+        policy = self.policies[observation.seat]
+        actions = tuple(legal_actions)
+        decision = policy.decide(observation, actions)
+
+        # 一起保存決策當下的觀測、合法選項與選定動作
+        self.records.append(DecisionRecord(
+            game_id=self.game_id,
+            decision_id=str(len(self.records)),
+            observation=observation,
+            legal_actions=actions,
+            decision=decision,
+            strategy_version=policy.strategy_version,
+            rule_version=self.rule_version,
+            wall_seed=self.wall_seed,
+        ))
+
+        return decision
+
+
+def record_round(
+        game: EvaluationGame,
+        policies: Sequence[VersionedStrategy],
+        config: RulesetConfig | None = None,
+) -> tuple[GameResult, tuple[DecisionRecord, ...]]:
+    if len(policies) != 4:
+        raise ValueError("four seat policies are required")
+
+    config = config or RulesetConfig()
+    state = make_game_state(game, config)
+    recorder = _TableRecorder(policies, state.game_id, game.wall_seed, config.ruleset_version)
+
+    # 四座共用同一個記錄器，出牌與回應依引擎呼叫順序編號
+    result = play_round(state, [recorder] * 4, config)
+
+    return result, tuple(recorder.records)
