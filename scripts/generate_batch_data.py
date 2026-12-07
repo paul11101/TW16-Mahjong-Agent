@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Iterator
 
@@ -172,6 +174,56 @@ def iter_game_records(
         yield from records
 
 
+@dataclass(frozen=True)
+class SimulationPerformance:
+    games: int
+    simulation_steps: int
+    effective_decisions: int
+    elapsed_seconds: float
+
+    @property
+    def steps_per_second(self) -> float:
+        return self.simulation_steps / self.elapsed_seconds
+
+    @property
+    def decisions_per_hour(self) -> float:
+        return self.effective_decisions / self.elapsed_seconds * 3600
+
+
+def measure_simulation_performance(
+    num_games: int,
+    base_seed: int,
+    config: RulesetConfig | None = None,
+    opponent_pool: OpponentPool | None = None,
+) -> SimulationPerformance:
+    num_games = validate_positive_int("num_games", num_games)
+    base_seed = validate_nonnegative_int("base_seed", base_seed)
+
+    started_at = time.perf_counter()
+    simulation_steps = 0
+    effective_decisions = 0
+    completed_games = 0
+    for record in iter_game_records(num_games, base_seed, config, opponent_pool):
+        simulation_steps += 1
+        effective_decisions += 1
+        if "terminal" in record["game_metadata"]:
+            completed_games += 1
+    elapsed_seconds = time.perf_counter() - started_at
+    if elapsed_seconds <= 0:
+        raise RuntimeError("simulation benchmark elapsed time must be positive")
+    if completed_games != num_games:
+        raise RuntimeError(
+            f"simulation benchmark completed {completed_games} of {num_games} games"
+        )
+
+    return SimulationPerformance(
+        games=completed_games,
+        simulation_steps=simulation_steps,
+        effective_decisions=effective_decisions,
+        elapsed_seconds=elapsed_seconds,
+    )
+
+
 def generate_batch_data(
     num_games: int,
     batch_size: int,
@@ -258,6 +310,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--batch-size", "--batch_size", dest="batch_size", type=int)
     parser.add_argument("--base-seed", "--base_seed", dest="base_seed", type=int)
     parser.add_argument("--output-dir", "--output_dir", dest="output_dir", type=Path)
+    parser.add_argument(
+        "--benchmark",
+        action="store_true",
+        help="使用固定種子模擬並輸出效能指標，不寫入資料檔",
+    )
     return parser
 
 
@@ -281,6 +338,21 @@ def main(argv: Iterable[str] | None = None) -> int:
         if opponent_weights is not None and not isinstance(opponent_weights, dict):
             raise ValueError("opponent_pool must be a JSON object of style weights")
         pool = OpponentPool(opponent_weights)
+        if args.benchmark:
+            performance = measure_simulation_performance(
+                num_games,
+                base_seed,
+                opponent_pool=pool,
+            )
+            print(f"模擬對局：{performance.games} 局")
+            print(f"模擬步數：{performance.simulation_steps} 步")
+            print(f"有效決策筆數：{performance.effective_decisions} 筆")
+            print(f"每秒模擬步數：{performance.steps_per_second:.2f} 步/秒")
+            print(
+                "每小時可產出的有效決策筆數："
+                f"{performance.decisions_per_hour:.2f} 筆/小時"
+            )
+            return 0
         files = generate_batch_data(
             num_games,
             batch_size,

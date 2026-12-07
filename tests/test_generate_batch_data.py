@@ -1,13 +1,18 @@
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from scripts.generate_batch_data import (
     generate_batch_data,
+    iter_game_records,
     load_config,
+    main,
+    measure_simulation_performance,
     validate_positive_int,
 )
+from src.rules.opponent_pool import OpponentPool
 
 
 def test_batch_data_writes_game_shards_with_required_fields(tmp_path):
@@ -50,3 +55,48 @@ def test_json_config_and_validation(tmp_path):
     assert load_config(config)["base_seed"] == 11
     with pytest.raises(ValueError, match="positive"):
         validate_positive_int("num_games", 0)
+
+
+def test_performance_metrics_and_fixed_seed_replay_are_deterministic(monkeypatch):
+    times = iter((10.0, 12.0))
+    monkeypatch.setattr("scripts.generate_batch_data.time.perf_counter", lambda: next(times))
+    pool = OpponentPool({"balanced": 1})
+
+    def game_summary():
+        records = list(iter_game_records(1, 20261208, opponent_pool=pool))
+        terminal = records[-1]["game_metadata"]["terminal"]
+        return terminal["result"]["scores_dict"], terminal["decision_count"]
+
+    first_replay = game_summary()
+    performance = measure_simulation_performance(
+        1,
+        20261208,
+        opponent_pool=pool,
+    )
+    second_replay = game_summary()
+
+    assert first_replay == second_replay
+    assert len(first_replay[0]) == 4
+    assert performance.games == 1
+    assert performance.simulation_steps == performance.effective_decisions
+    assert performance.simulation_steps == first_replay[1]
+    assert performance.steps_per_second == first_replay[1] / 2
+    assert performance.decisions_per_hour == first_replay[1] * 1800
+
+
+def test_benchmark_cli_prints_performance_metrics(capsys, monkeypatch):
+    monkeypatch.setattr(
+        "scripts.generate_batch_data.measure_simulation_performance",
+        lambda num_games, base_seed, opponent_pool=None: SimpleNamespace(
+            games=num_games,
+            simulation_steps=100,
+            effective_decisions=100,
+            steps_per_second=50.0,
+            decisions_per_hour=180000.0,
+        ),
+    )
+
+    assert main(["--benchmark", "--num-games", "1", "--base-seed", "7"]) == 0
+    output = capsys.readouterr().out
+    assert "每秒模擬步數：50.00 步/秒" in output
+    assert "每小時可產出的有效決策筆數：180000.00 筆/小時" in output
