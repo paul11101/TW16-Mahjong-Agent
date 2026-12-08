@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from src.rules.fan_calculator import FanCalculator
 from src.rules.game_result import (
     GameResultPresenter,
     WinType,
@@ -10,6 +11,25 @@ from src.rules.game_result import (
     print_round_summary,
 )
 from src.rules.game_state import GameState, PlayerState
+from src.rules.settlement_calculator import SettlementCalculator
+
+
+SELF_DRAW_HAND = [
+    0, 1, 2,
+    3, 4, 5,
+    9, 10, 11,
+    18, 19, 20,
+    21, 22, 23,
+    24, 24,
+]
+DISCARD_WIN_HAND = [
+    0, 1, 2,
+    3, 4, 5,
+    9, 10, 11,
+    18, 19, 20,
+    24, 25, 26,
+    31, 31,
+]
 
 
 def make_state(*, dealer=0, round_wind=0, lian_zhuang=1, scores=None):
@@ -24,6 +44,46 @@ def make_state(*, dealer=0, round_wind=0, lian_zhuang=1, scores=None):
             for seat in range(4)
         },
     )
+
+
+def assert_result_matches_settled_scores(result, scores_before, scores_after):
+    actual_deltas = {
+        seat: scores_after[seat] - scores_before[seat]
+        for seat in range(4)
+    }
+
+    for seat in range(4):
+        assert result.score_delta[seat] == actual_deltas[seat]
+    assert sum(actual_deltas.values()) == 0
+    assert sum(result.score_delta.values()) == 0
+
+
+def create_fixed_hand_win_result(hand, *, winner_seat, loser_seat=None):
+    scores_before = {seat: 20000 for seat in range(4)}
+    is_self_draw = loser_seat is None
+    total_fans, fan_details = FanCalculator().calculate(
+        hand,
+        winner_seat=winner_seat,
+        dealer_seat=0,
+        is_self_draw=is_self_draw,
+    )
+    scores_after = SettlementCalculator().settle(
+        scores_before,
+        winner_seat=winner_seat,
+        total_fans=total_fans,
+        is_self_draw=is_self_draw,
+        loser_seat=loser_seat,
+    )
+    result = GameResultPresenter.create_result(
+        make_state(scores=scores_after),
+        round_number=1,
+        scores_before=scores_before,
+        winner_seats=[winner_seat],
+        loser_seat=loser_seat,
+        win_type=WinType.SELF_DRAW if is_self_draw else WinType.DISCARD_WIN,
+        winner_fan_results={winner_seat: (total_fans, fan_details)},
+    )
+    return result, scores_before, scores_after, total_fans
 
 
 def test_result_captures_win_details_score_deltas_and_serializes_json():
@@ -54,6 +114,50 @@ def test_result_captures_win_details_score_deltas_and_serializes_json():
     assert data["total_fans"] == 4
     assert data["winner_fan_results"]["1"]["total_fans"] == 4
     assert data["score_delta"]["1"] == 1200
+
+
+def test_self_draw_fixed_hand_score_deltas_match_settlement():
+    result, scores_before, scores_after, total_fans = create_fixed_hand_win_result(
+        SELF_DRAW_HAND,
+        winner_seat=1,
+    )
+
+    assert total_fans == 4
+    assert scores_after == {0: 19600, 1: 21200, 2: 19600, 3: 19600}
+    assert result.win_type == WinType.SELF_DRAW
+    assert_result_matches_settled_scores(result, scores_before, scores_after)
+
+
+def test_discard_win_fixed_hand_score_deltas_match_and_loser_pays():
+    loser_seat = 2
+    result, scores_before, scores_after, total_fans = create_fixed_hand_win_result(
+        DISCARD_WIN_HAND,
+        winner_seat=1,
+        loser_seat=loser_seat,
+    )
+
+    assert total_fans == 2
+    assert scores_after == {0: 20000, 1: 20200, 2: 19800, 3: 20000}
+    assert result.win_type == WinType.DISCARD_WIN
+    assert result.loser_seat == loser_seat
+    assert_result_matches_settled_scores(result, scores_before, scores_after)
+    assert scores_after[loser_seat] - scores_before[loser_seat] < 0
+    assert result.score_delta[loser_seat] < 0
+
+
+def test_draw_fixed_case_keeps_all_scores_and_has_zero_sum_deltas():
+    scores_before = {0: 21000, 1: 19700, 2: 20000, 3: 19300}
+    scores_after = dict(scores_before)
+    result = GameResultPresenter.create_result(
+        make_state(scores=scores_after),
+        round_number=1,
+        scores_before=scores_before,
+        win_type=WinType.DRAW,
+    )
+
+    assert scores_after == {0: 21000, 1: 19700, 2: 20000, 3: 19300}
+    assert result.win_type == WinType.DRAW
+    assert_result_matches_settled_scores(result, scores_before, scores_after)
 
 
 def test_multi_win_keeps_fan_details_per_winner():
