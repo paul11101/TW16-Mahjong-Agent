@@ -26,6 +26,7 @@ from src.control.state_guard import StateGuard
 from src.control.tile_mapper import TileMapper, marker_origin
 from src.control.turn_prep import prepare_turn
 from src.control.model_adapter import TimedPolicy, add_policy_args, policy_from_args
+from src.control.step_trace import add_trace_args, make_tracer
 from src.strategy.action_policy import ActionPolicy
 from test_interface.agent_runner import SEAT
 from test_interface.live_common import (
@@ -61,6 +62,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--refresh-attempts", type=int, default=3)
     parser.add_argument("--no-hotkeys", action="store_true")
     add_policy_args(parser)
+    add_trace_args(parser)
     return parser
 
 
@@ -323,11 +325,17 @@ def play_game(args: argparse.Namespace, session: Any, *, game_id: str, hotkeys: 
                 path = f"{args.log_dir}/{game_id}_pause_{pause_count['n']}_{error or 'pause'}.png"
                 cv2.imwrite(path, image)
                 print(f"📷 已存暫停畫面：{path}")
+
+            turn_fns = {PHASE_MY_TURN: discard_turn, PHASE_REACTION: reaction_turn}
+            tracer = make_tracer(args, game_id, controller.capture, policy)
+            if tracer is not None:
+                turn_fns = tracer.wrap_all(turn_fns)
+                print(f"📝 步驟追蹤：{tracer.path}")
             
             runner = GameRunner(
                 controller, game_id=game_id,
                 observe_fn=observer.snapshot,
-                turn_fns={PHASE_MY_TURN: discard_turn, PHASE_REACTION: reaction_turn},
+                turn_fns=turn_fns,
                 logger=logger, next_event_id=ids.next, record_path=record_path,
                 poll_interval=args.poll, advance_timeout=args.advance_timeout,
                 idle_timeout=args.idle_timeout or None, pause_timeout=args.pause_timeout,
