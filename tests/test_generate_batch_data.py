@@ -5,11 +5,13 @@ from types import SimpleNamespace
 import pytest
 
 from scripts.generate_batch_data import (
+    BatchIntegrityError,
     generate_batch_data,
     iter_game_records,
     load_config,
     main,
     measure_simulation_performance,
+    validate_batch_integrity,
     validate_positive_int,
 )
 from src.rules.opponent_pool import OpponentPool
@@ -100,3 +102,61 @@ def test_benchmark_cli_prints_performance_metrics(capsys, monkeypatch):
     output = capsys.readouterr().out
     assert "每秒模擬步數：50.00 步/秒" in output
     assert "每小時可產出的有效決策筆數：180000.00 筆/小時" in output
+
+
+def test_multiprocess_generation_matches_single_process_records(tmp_path):
+    pool = OpponentPool({"balanced": 1})
+    single_files = generate_batch_data(
+        4,
+        2,
+        31000,
+        tmp_path / "single",
+        opponent_pool=pool,
+    )
+    parallel_files = generate_batch_data(
+        4,
+        2,
+        31000,
+        tmp_path / "parallel",
+        opponent_pool=pool,
+        workers=2,
+    )
+
+    def load_records(files):
+        return [
+            json.loads(line)
+            for path in sorted(files)
+            for line in path.read_text(encoding="utf-8").splitlines()
+        ]
+
+    single_records = load_records(single_files)
+    parallel_records = load_records(parallel_files)
+
+    assert single_records == parallel_records
+    assert {path.parent.name for path in parallel_files} == {
+        "worker_001",
+        "worker_002",
+    }
+    assert {
+        record["base_seed"]
+        for record in parallel_records
+        if record["decision_id"] == "0"
+    } == {31000, 31001, 31002, 31003}
+
+
+def test_integrity_checker_reports_duplicate_seed_first(tmp_path):
+    files = generate_batch_data(2, 1, 32000, tmp_path)
+    second_file = files[1]
+    rows = [
+        json.loads(line)
+        for line in second_file.read_text(encoding="utf-8").splitlines()
+    ]
+    for row in rows:
+        row["base_seed"] = 32000
+    second_file.write_text(
+        "".join(json.dumps(row) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(BatchIntegrityError, match="種子 32000 重複"):
+        validate_batch_integrity(files, (32000, 32001))

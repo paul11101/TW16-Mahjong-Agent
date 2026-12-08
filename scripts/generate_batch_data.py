@@ -6,9 +6,10 @@ import argparse
 import json
 import sys
 import time
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Iterator
+from typing import Iterable, Iterator, Mapping, Sequence
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
@@ -140,6 +141,49 @@ def _legal_action_dict(action) -> dict:
     }
 
 
+@dataclass(frozen=True)
+class BatchIntegrityReport:
+    games: int
+    records: int
+    seeds: tuple[int, ...]
+
+
+class BatchIntegrityError(ValueError):
+    """Raised when the generated shards fail their first integrity check."""
+
+
+def _simulate_game_records(
+    seed: int,
+    config: RulesetConfig,
+    opponent_pool: OpponentPool,
+) -> list[dict]:
+    state = make_game_state(EvaluationGame(seed, 0), config)
+    bot_styles, policies = opponent_pool.create_policies(seed)
+    records: list[dict] = []
+    seat_policies = tuple(
+        BatchRecordingPolicy(
+            state.game_id,
+            seed,
+            config.ruleset_version,
+            bot_styles[seat],
+            bot_styles,
+            policies[seat],
+            records,
+        )
+        for seat in range(4)
+    )
+    result = play_round(state, seat_policies, config)
+    try:
+        state.assert_card_conservation(
+            config.rule_mechanics.auto_flower_replacement,
+            phase="after generated round",
+        )
+    except AssertionError as error:
+        raise BatchIntegrityError(str(error)) from error
+    _attach_game_result(records, result)
+    return records
+
+
 def iter_game_records(
     num_games: int,
     base_seed: int,
@@ -154,24 +198,7 @@ def iter_game_records(
 
     for game_number in range(num_games):
         seed = base_seed + game_number
-        state = make_game_state(EvaluationGame(seed, 0), config)
-        bot_styles, policies = opponent_pool.create_policies(seed)
-        records: list[dict] = []
-        seat_policies = tuple(
-            BatchRecordingPolicy(
-                state.game_id,
-                seed,
-                config.ruleset_version,
-                bot_styles[seat],
-                bot_styles,
-                policies[seat],
-                records,
-            )
-            for seat in range(4)
-        )
-        result = play_round(state, seat_policies, config)
-        _attach_game_result(records, result)
-        yield from records
+        yield from _simulate_game_records(seed, config, opponent_pool)
 
 
 @dataclass(frozen=True)
@@ -224,22 +251,18 @@ def measure_simulation_performance(
     )
 
 
-def generate_batch_data(
+def _write_batch_partition(
     num_games: int,
     batch_size: int,
     base_seed: int,
     output_dir: str | Path,
-    opponent_pool: OpponentPool | None = None,
+    opponent_weights: Mapping[str, float] | None,
 ) -> list[Path]:
-    num_games = validate_positive_int("num_games", num_games)
-    batch_size = validate_positive_int("batch_size", batch_size)
-    base_seed = validate_nonnegative_int("base_seed", base_seed)
-
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     config = RulesetConfig()
     validate_ruleset_version(config.ruleset_version)
-    opponent_pool = opponent_pool or OpponentPool()
+    opponent_pool = OpponentPool(opponent_weights)
 
     files: list[Path] = []
     batch_number = 0
@@ -254,25 +277,11 @@ def generate_batch_data(
                 stream = path.open("x", encoding="utf-8", newline="\n")
                 files.append(path)
 
-            seed = base_seed + game_number
-            state = make_game_state(EvaluationGame(seed, 0), config)
-            bot_styles, policies = opponent_pool.create_policies(seed)
-            records: list[dict] = []
-            seat_policies = tuple(
-                BatchRecordingPolicy(
-                    state.game_id,
-                    seed,
-                    config.ruleset_version,
-                    bot_styles[seat],
-                    bot_styles,
-                    policies[seat],
-                    records,
-                )
-                for seat in range(4)
+            records = _simulate_game_records(
+                base_seed + game_number,
+                config,
+                opponent_pool,
             )
-            result = play_round(state, seat_policies, config)
-            _attach_game_result(records, result)
-
             for record in records:
                 stream.write(json.dumps(
                     record,
@@ -290,6 +299,230 @@ def generate_batch_data(
         if stream is not None:
             stream.close()
 
+    return files
+
+
+def _write_batch_partition_worker(
+    num_games: int,
+    batch_size: int,
+    base_seed: int,
+    output_dir: str,
+    opponent_weights: Mapping[str, float] | None,
+) -> list[Path]:
+    return _write_batch_partition(
+        num_games,
+        batch_size,
+        base_seed,
+        output_dir,
+        opponent_weights,
+    )
+
+
+def validate_batch_integrity(
+    files: Sequence[str | Path],
+    expected_seeds: Iterable[int],
+) -> BatchIntegrityReport:
+    from scripts.validate_dataset import validate_dataset
+
+    expected = tuple(expected_seeds)
+    if len(expected) != len(set(expected)):
+        raise ValueError("expected_seeds must be unique")
+    if any(type(seed) is not int or seed < 0 for seed in expected):
+        raise ValueError("expected_seeds must contain non-negative integers")
+
+    paths = sorted(Path(path) for path in files)
+    if not paths:
+        raise BatchIntegrityError("完整性檢查失敗：沒有輸出檔案")
+
+    games: dict[str, dict[str, object]] = {}
+    seed_owners: dict[int, str] = {}
+    records_seen = 0
+    for path in paths:
+        closed_game_ids: set[str] = set()
+        current_game_id: str | None = None
+        with path.open("r", encoding="utf-8") as stream:
+            for line_number, line in enumerate(stream, start=1):
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError as error:
+                    raise BatchIntegrityError(
+                        f"完整性檢查失敗：{path}:{line_number}: 無效 JSON：{error}"
+                    ) from error
+                if not isinstance(record, dict):
+                    raise BatchIntegrityError(
+                        f"完整性檢查失敗：{path}:{line_number}: 紀錄不是 JSON 物件"
+                    )
+
+                game_id = record.get("game_id")
+                seed = record.get("base_seed")
+                if not isinstance(game_id, str) or type(seed) is not int or seed < 0:
+                    raise BatchIntegrityError(
+                        f"完整性檢查失敗：{path}:{line_number}: 局號或種子無效"
+                    )
+                if current_game_id != game_id:
+                    if current_game_id is not None:
+                        closed_game_ids.add(current_game_id)
+                    if game_id in closed_game_ids:
+                        raise BatchIntegrityError(
+                            f"完整性檢查失敗：{path}:{line_number}: "
+                            f"局 {game_id} 的紀錄不連續"
+                        )
+                    current_game_id = game_id
+
+                previous_owner = seed_owners.setdefault(seed, game_id)
+                if previous_owner != game_id:
+                    raise BatchIntegrityError(
+                        f"完整性檢查失敗：{path}:{line_number}: "
+                        f"種子 {seed} 重複用於 {previous_owner} 與 {game_id}"
+                    )
+
+                if game_id not in games:
+                    games[game_id] = {
+                        "seed": seed,
+                        "path": path,
+                        "count": 0,
+                        "terminal": None,
+                    }
+                game = games[game_id]
+                if game["seed"] != seed or game["path"] != path:
+                    raise BatchIntegrityError(
+                        f"完整性檢查失敗：{path}:{line_number}: "
+                        f"局 {game_id} 跨檔或使用多個種子"
+                    )
+                if game["terminal"] is not None:
+                    raise BatchIntegrityError(
+                        f"完整性檢查失敗：{path}:{line_number}: "
+                        f"局 {game_id} 在終局摘要後仍有紀錄"
+                    )
+
+                expected_decision_id = str(game["count"])
+                if record.get("decision_id") != expected_decision_id:
+                    raise BatchIntegrityError(
+                        f"完整性檢查失敗：{path}:{line_number}: "
+                        f"局 {game_id} 預期步數 {expected_decision_id}，"
+                        f"實際為 {record.get('decision_id')!r}"
+                    )
+                game["count"] = int(game["count"]) + 1
+                metadata = record.get("game_metadata")
+                terminal = metadata.get("terminal") if isinstance(metadata, dict) else None
+                if terminal is not None:
+                    game["terminal"] = terminal
+                records_seen += 1
+
+    actual_seeds = set(seed_owners)
+    expected_set = set(expected)
+    missing_seeds = sorted(expected_set - actual_seeds)
+    unexpected_seeds = sorted(actual_seeds - expected_set)
+    if missing_seeds or unexpected_seeds:
+        raise BatchIntegrityError(
+            "完整性檢查失敗：種子範圍不符，"
+            f"缺少 {missing_seeds}，多出 {unexpected_seeds}"
+        )
+
+    for game_id, game in games.items():
+        terminal = game["terminal"]
+        path = game["path"]
+        count = game["count"]
+        if (
+            not isinstance(terminal, dict)
+            or terminal.get("completed") is not True
+            or terminal.get("decision_count") != count
+        ):
+            raise BatchIntegrityError(
+                f"完整性檢查失敗：{path} 局 {game_id} 缺少完整終局或步數不符"
+            )
+        result = terminal.get("result")
+        if not isinstance(result, dict):
+            raise BatchIntegrityError(
+                f"完整性檢查失敗：{path} 局 {game_id} 缺少結算結果"
+            )
+        if result.get("win_type") == "draw":
+            deltas = result.get("score_delta")
+            if (
+                result.get("winner_seats") != []
+                or result.get("loser_seat") is not None
+                or not isinstance(deltas, dict)
+                or any(type(delta) is not int or delta != 0 for delta in deltas.values())
+            ):
+                raise BatchIntegrityError(
+                    f"完整性檢查失敗：{path} 局 {game_id} 流局結算資料不一致"
+                )
+
+    for path in paths:
+        report = validate_dataset(path)
+        if not report.valid:
+            issue = report.issues[0]
+            location = f"{path}:{issue.line}" if issue.line is not None else str(path)
+            game = f" 局 {issue.game_id}" if issue.game_id else ""
+            raise BatchIntegrityError(
+                f"完整性檢查失敗：{location}{game}: {issue.category}: {issue.message}"
+            )
+
+    return BatchIntegrityReport(
+        games=len(games),
+        records=records_seen,
+        seeds=tuple(sorted(actual_seeds)),
+    )
+
+
+def generate_batch_data(
+    num_games: int,
+    batch_size: int,
+    base_seed: int,
+    output_dir: str | Path,
+    opponent_pool: OpponentPool | None = None,
+    *,
+    workers: int = 1,
+) -> list[Path]:
+    num_games = validate_positive_int("num_games", num_games)
+    batch_size = validate_positive_int("batch_size", batch_size)
+    base_seed = validate_nonnegative_int("base_seed", base_seed)
+    workers = validate_positive_int("workers", workers)
+
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    opponent_pool = opponent_pool or OpponentPool()
+    weights = dict(opponent_pool.weights)
+    files: list[Path] = []
+    worker_count = min(workers, num_games)
+    if worker_count == 1:
+        files = _write_batch_partition(
+            num_games,
+            batch_size,
+            base_seed,
+            output_dir,
+            weights,
+        )
+    else:
+        base_games, remainder = divmod(num_games, worker_count)
+        partitions = []
+        next_seed = base_seed
+        for worker_number in range(worker_count):
+            worker_games = base_games + (
+                1 if worker_number < remainder else 0
+            )
+            worker_output = output_dir / f"worker_{worker_number + 1:03d}"
+            partitions.append((
+                worker_games,
+                batch_size,
+                next_seed,
+                str(worker_output),
+                weights,
+            ))
+            next_seed += worker_games
+
+        with ProcessPoolExecutor(max_workers=worker_count) as executor:
+            futures = [
+                executor.submit(_write_batch_partition_worker, *partition)
+                for partition in partitions
+            ]
+            for future in futures:
+                files.extend(future.result())
+
+    validate_batch_integrity(
+        files,
+        range(base_seed, base_seed + num_games),
+    )
     return files
 
 
@@ -311,6 +544,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--base-seed", "--base_seed", dest="base_seed", type=int)
     parser.add_argument("--output-dir", "--output_dir", dest="output_dir", type=Path)
     parser.add_argument(
+        "--workers",
+        type=int,
+        help="並行生成程序數；大於 1 時各 worker 使用獨立種子區段與子目錄",
+    )
+    parser.add_argument(
         "--benchmark",
         action="store_true",
         help="使用固定種子模擬並輸出效能指標，不寫入資料檔",
@@ -327,12 +565,14 @@ def main(argv: Iterable[str] | None = None) -> int:
     batch_size = args.batch_size if args.batch_size is not None else config.get("batch_size", 10)
     base_seed = args.base_seed if args.base_seed is not None else config.get("base_seed", 0)
     output_dir = args.output_dir if args.output_dir is not None else config.get("output_dir", "data/batch_vlog_bc")
+    workers = args.workers if args.workers is not None else config.get("workers", 1)
     opponent_weights = config.get("opponent_pool")
 
     try:
         num_games = validate_positive_int("num_games", num_games)
         batch_size = validate_positive_int("batch_size", batch_size)
         base_seed = validate_nonnegative_int("base_seed", base_seed)
+        workers = validate_positive_int("workers", workers)
         if args.opponent_pool_config is not None:
             opponent_weights = load_config(args.opponent_pool_config)
         if opponent_weights is not None and not isinstance(opponent_weights, dict):
@@ -359,12 +599,14 @@ def main(argv: Iterable[str] | None = None) -> int:
             base_seed,
             Path(output_dir),
             opponent_pool=pool,
+            workers=workers,
         )
     except (OSError, ValueError, json.JSONDecodeError) as error:
         parser.exit(1, f"{error}\n")
 
     print(f"已產生 {num_games} 局：{Path(output_dir).resolve()}")
     print(f"輸出分片：{len(files)} 個 .jsonl 檔案")
+    print(f"完整性檢查：通過（{num_games} 局，{workers} 個 worker）")
     print(f"資料生成版本：{DATA_GEN_VERSION}")
     return 0
 
