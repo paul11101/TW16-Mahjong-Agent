@@ -28,7 +28,7 @@ from src.control.button_mapper import ButtonMapper, plan_reaction_click
 from src.control.capture import CaptureRegion
 from src.control.errors import ERR_LOW_CONFIDENCE, ERR_STATE_MISMATCH
 from src.control.event_log import log_info
-from src.control.game_profile import state_from_visible_hand
+from src.control.game_profile import DesktopWinds
 from src.control.game_runner import PHASE_MY_TURN, PHASE_REACTION, Snapshot
 from src.control.pipeline import EventIds, TurnResult, run_discard_turn, to_schema_action
 from src.control.turn_prep import prepare_turn
@@ -37,6 +37,7 @@ from src.control.vision_adapter import (
     boxes_from_buttons,
     boxes_from_cards,
     button_action,
+    needs_recapture,
 )
 from src.control.vision_melds import (
     MELD_ACTIONS,
@@ -82,6 +83,7 @@ def make_vision_turns(
     retry_delay: float = 0.2,
     sleep: Callable[[float], None] = time.sleep,
     seat: int = 0,
+    desktop_winds: DesktopWinds = DesktopWinds(),
     click_reactions: bool = True,
     own_melds: list[Meld] | None = None,
     min_win_confidence: float = 0.75,
@@ -104,13 +106,13 @@ def make_vision_turns(
             return stop_on_unconfirmed_meld()
         boxes = boxes_from_cards(snap.data.get("hand_cards", []), vision.last_back)
         tiles = [b.tile for b in boxes]
-        state = state_from_visible_hand(game_id, tiles, seat=seat)
+        state = desktop_winds.make_state(game_id, tiles, seat=seat)
         state.players[seat].melds = list(own_melds or ())
 
         meld_hand_reused = snap.detail.get("meld_hand_reused", False)
         if confirm and not meld_hand_reused:
             prepared = prepare_turn(
-                controller, guard, mapper, controller.capture, vision.hand_boxes, tiles,
+                controller, guard, mapper, controller.capture, vision.checked_hand_boxes, tiles,
                 game_id=game_id, next_event_id=ids.next, logger=logger,
                 meld_count=len(state.players[seat].melds),
                 max_attempts=refresh_attempts, retry_delay=retry_delay,
@@ -126,11 +128,12 @@ def make_vision_turns(
             if meld_hand_reused:
                 log_info(logger, ids.next, game_id, "hand_refresh_reused",
                          tiles=len(tiles), meld_count=len(state.players[seat].melds))
-            
+
         return run_discard_turn(
             state, seat, mapper, region, controller,
             game_id=game_id, ids=ids, logger=logger, policy=policy,
             foreground_check=foreground_check, verifier=verifier, retry=retry,
+            desktop_winds=desktop_winds,
         )
 
     def usable(state: dict, back: float):
@@ -165,7 +168,9 @@ def make_vision_turns(
             if visible_melds:
                 prompt = read_meld_prompt(data, vision.last_back, seat, len(own_melds), min_confidence)
                 if prompt is not None:
-                    decision = choose_single_meld(prompt, visible_melds, own_melds, policy, game_id, seat)
+                    decision = choose_single_meld(
+                        prompt, visible_melds, own_melds, policy, game_id, seat, desktop_winds=desktop_winds,
+                    )
                     if decision is not None and (decision.action.action != ActionType.PASS or chosen):
                         return decision, prompt
         if chosen == "pass":
@@ -225,16 +230,24 @@ def make_vision_turns(
         frame = None
         if confirm or is_meld:
             # 多幀確認：重拍再辨識一次，按鈕還在才點（避開動畫、一閃而過的誤判）
-            frame = controller.capture()
-            if frame is None:
-                return TurnResult(legal_count=0, skipped=True)
-            data = vision.detect(frame)
+            for attempt in range(refresh_attempts):
+                if attempt:
+                    sleep(retry_delay)
+                frame = controller.capture()
+                if frame is None:
+                    return TurnResult(legal_count=0, skipped=True)
+                data = vision.detect(frame)
+                if data.get("is_animating") or data.get("in_settlement"):
+                    return TurnResult(legal_count=0, skipped=True)
+                if not needs_recapture(data):
+                    break
+            else:
+                log_info(logger, ids.next, game_id, "vision_reaction_unconfirmed",
+                         chosen=chosen, reason="recapture_requested")
+                return TurnResult(legal_count=0, error=ERR_LOW_CONFIDENCE)
             boxes = usable(data, vision.last_back)
             fresh, fresh_prompt = choose(boxes, data)
-            if (
-                data.get("is_animating") or data.get("in_settlement")
-                or fresh is None or fresh.action != action or fresh_prompt != prompt
-            ):
+            if fresh is None or fresh.action != action or fresh_prompt != prompt:
                 log_info(logger, ids.next, game_id, "vision_reaction_unconfirmed", chosen=chosen)
                 return TurnResult(legal_count=0, skipped=True)
 

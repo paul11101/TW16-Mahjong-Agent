@@ -196,6 +196,9 @@ class LegalAction(BaseSchema):
     # 例如打出哪張牌、吃哪三張牌等
     tile_ids: list[int] = Field(default_factory=list)
 
+    # 吃牌時上家打出的牌。舊紀錄缺少這個欄位時保留未知。
+    target_tile_id: int | None = None
+
     # 動作所需的額外參數
     parameters: dict[str, Any] = Field(default_factory=dict)
 

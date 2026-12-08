@@ -24,6 +24,7 @@ from src.control.game_runner import (
 from src.control.tile_mapper import TileBox, boxes_from_dom_layout, marker_origin
 from src.rules.game_state import GameState, LastDiscard, Meld
 from test_interface.live_common import fetch_json, fetch_layout
+from test_interface.table_view import WINDS
 
 GAME_VIEW_PATH = "/api/table?scenario=game"
 
@@ -66,6 +67,9 @@ def state_from_view(game_id: str, view: dict[str, Any], seat: int = 0) -> GameSt
     state = state_from_visible_hand(
         game_id, hand, seat=seat, dealer=view["dealer"], wall_count=view["wall_count"]
     )
+    round_wind = view.get("round_wind")
+    if round_wind in WINDS:
+        state.round_wind = WINDS.index(round_wind)
     state.current_turn = view["current_turn"]
 
     for p in view["players"]:

@@ -57,6 +57,7 @@ Thumbs.db
 
 exports/*
 scripts/*
+!scripts/eval_bc_agent.py
 !scripts/generate_batch_data.py
 !scripts/validate_dataset.py
 

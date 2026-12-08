@@ -1,9 +1,14 @@
 import json
+from zipfile import ZipFile
 
 import pytest
 
 from scripts.generate_batch_data import generate_batch_data
-from scripts.validate_dataset import validate_dataset
+from scripts.validate_dataset import (
+    export_standard_sample_package,
+    main,
+    validate_dataset,
+)
 from src.rules.opponent_pool import OpponentPool
 
 
@@ -51,6 +56,9 @@ def test_validator_accepts_complete_generated_export(exported_game, tmp_path):
     assert report.valid
     assert report.records == len(exported_game)
     assert report.games == 1
+    assert report.complete_games == 1
+    assert report.effective_decisions == len(exported_game)
+    assert report.complete_game_seeds == (73,)
 
 
 def test_validator_rejects_chosen_action_outside_legal_actions(
@@ -124,6 +132,8 @@ def test_validator_rejects_missing_or_incomplete_game_summary(
 
     assert not report.valid
     assert any("missing its terminal summary" in item.message for item in report.issues)
+    assert report.complete_games == 0
+    assert report.effective_decisions == 0
 
 
 def test_validator_rejects_decision_sequence_gaps(exported_game, tmp_path):
@@ -148,6 +158,60 @@ def test_validator_rejects_corrupted_settlement(exported_game, tmp_path):
 
     assert not report.valid
     assert any("scores_dict and score_delta" in item.message for item in report.issues)
+    assert report.complete_games == 0
+    assert report.effective_decisions == 0
+
+
+def test_sample_package_contains_original_records_and_production_manifest(
+    exported_game,
+    tmp_path,
+    capsys,
+):
+    dataset = tmp_path / "source.jsonl"
+    original_bytes = b"\n".join(exported_game) + b"\n"
+    dataset.write_bytes(original_bytes)
+    package = tmp_path / "samples" / "standard.zip"
+    measured_speed = 5000.0
+    report = validate_dataset(
+        dataset,
+        measured_decisions_per_hour=measured_speed,
+    )
+
+    written = export_standard_sample_package(dataset, package, report, sample_games=1)
+
+    assert written == package
+    with ZipFile(package) as archive:
+        assert set(archive.namelist()) == {"samples.jsonl", "manifest.json"}
+        assert archive.read("samples.jsonl") == original_bytes
+        manifest = json.loads(archive.read("manifest.json"))
+    assert manifest["teacher"]["strategy_versions"] == [
+        json.loads(exported_game[0])["strategy_version"]
+    ]
+    assert manifest["teacher"]["data_generation_versions"] == [
+        json.loads(exported_game[0])["data_gen_version"]
+    ]
+    assert manifest["teacher"]["ruleset_versions"] == [
+        json.loads(exported_game[0])["ruleset_version"]
+    ]
+    assert manifest["seed_segment"] == {
+        "start": 73,
+        "end": 73,
+        "seeds": [73],
+    }
+    assert manifest["production"]["measured_effective_decisions_per_hour"] == measured_speed
+    assert manifest["production"]["estimated_remaining_hours"] == (
+        1_000_000 - len(exported_game)
+    ) / measured_speed
+
+    assert main([
+        str(dataset),
+        "--measured-decisions-per-hour",
+        "5,000.00",
+    ]) == 0
+    output = capsys.readouterr().out
+    assert f"有效決策筆數（(game_id, decision_id) 去重）：{len(exported_game):,} 筆" in output
+    assert "實測有效產速：5,000.00 筆/小時" in output
+    assert "預估補足至目標所需時間：" in output
 
 
 def test_validator_tracks_multiple_win_actions_without_mutating_metadata(

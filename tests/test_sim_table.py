@@ -8,6 +8,7 @@
 """
 
 import random
+from unittest.mock import call, patch
 
 from src.common.schemas import ActionReceipt, ActionType
 from src.control.game_runner import (
@@ -19,7 +20,9 @@ from src.control.game_runner import (
 )
 from src.control.controller import AgentController
 from src.control.pipeline import TurnResult, get_reaction_rules_actions
+from src.rules.game_state import GameState
 from src.rules.legal_actions import LegalActionGenerator
+from src.rules.rule import Action, RuleMechanics, RulesetConfig
 from src.strategy.action_policy import ActionPolicy
 from src.strategy.adapters import (
     actions_to_legal_actions,
@@ -91,6 +94,34 @@ def test_wrong_actions_are_rejected():
     before = table.view()
     assert table.agent_discard(41) is False
     assert table.view() == before
+
+
+def test_discard_uses_rules_query_with_table_config():
+    """每位反應者都使用牌桌設定，並保留對手優先選胡的行為。"""
+    for strict_pass, expected_opponent_action in (
+        (True, ActionType.PONG),
+        (False, ActionType.WIN),
+    ):
+        config = RulesetConfig(rule_mechanics=RuleMechanics(strict_pass_rule=strict_pass))
+        table = SimTable(1, config=config)
+        state = table.state
+        state.current_turn = 3
+        state.players[3].hand = [5]
+        state.players[0].hand = [3, 4]  # Agent 可以吃上家打出的 5。
+        state.players[1].hand = [0, 1, 2, 6, 7, 8, 9, 10, 11, 18, 19, 20, 27, 27, 5, 5]
+        state.players[1].passed_win = True  # 可碰或榮和，嚴格過水時只可碰。
+        state.players[2].hand = []
+
+        with patch.object(
+            GameState, "get_reaction_actions", autospec=True,
+            side_effect=GameState.get_reaction_actions,
+        ) as query:
+            assert table._do_discard(3, Action(action_type=ActionType.DISCARD, tile_id=5))
+
+        assert query.call_args_list == [call(state, seat, config=config) for seat in range(3)]
+        assert table.phase == SIM_REACTION
+        assert table.view()["buttons"]["chi"]
+        assert table._opp_reactions == {1: Action(action_type=expected_opponent_action, tile_id=5)}
 
 
 def test_random_games_finish_and_reach_all_phases():

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
+from zipfile import ZIP_DEFLATED, ZipFile
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
@@ -82,10 +84,31 @@ class ValidationReport:
     games: int
     error_count: int
     issues: tuple[ValidationIssue, ...]
+    complete_games: int = 0
+    effective_decisions: int = 0
+    duplicate_decisions: int = 0
+    complete_game_ids: tuple[str, ...] = ()
+    complete_game_seeds: tuple[int, ...] = ()
+    measured_decisions_per_hour: float | None = None
+    target_decisions: int = 1_000_000
 
     @property
     def valid(self) -> bool:
         return self.error_count == 0
+
+    @property
+    def remaining_decisions(self) -> int:
+        return max(0, self.target_decisions - self.effective_decisions)
+
+    @property
+    def effective_decisions_per_hour(self) -> float | None:
+        return self.measured_decisions_per_hour
+
+    @property
+    def estimated_remaining_hours(self) -> float | None:
+        if self.effective_decisions_per_hour is None:
+            return None
+        return self.remaining_decisions / self.effective_decisions_per_hour
 
 
 class RecordError(ValueError):
@@ -470,9 +493,24 @@ def _validate_result(result: object) -> None:
             )
 
 
-def validate_dataset(path: str | Path, *, max_errors: int = 100) -> ValidationReport:
+def validate_dataset(
+    path: str | Path,
+    *,
+    max_errors: int = 100,
+    measured_decisions_per_hour: float | None = None,
+    target_decisions: int = 1_000_000,
+) -> ValidationReport:
     if type(max_errors) is not int or max_errors < 1:
         raise ValueError("max_errors must be a positive integer")
+    if type(target_decisions) is not int or target_decisions < 1:
+        raise ValueError("target_decisions must be a positive integer")
+    if measured_decisions_per_hour is not None and (
+        not isinstance(measured_decisions_per_hour, (int, float))
+        or isinstance(measured_decisions_per_hour, bool)
+        or not math.isfinite(measured_decisions_per_hour)
+        or measured_decisions_per_hour <= 0
+    ):
+        raise ValueError("measured_decisions_per_hour must be a positive finite number")
 
     issues: list[ValidationIssue] = []
     error_count = 0
@@ -482,12 +520,16 @@ def validate_dataset(path: str | Path, *, max_errors: int = 100) -> ValidationRe
 
     current_game_id: str | None = None
     current_count = 0
+    current_seed: int | None = None
+    current_decision_keys: list[tuple[str, str]] = []
+    current_game_valid = True
     current_metadata: dict[str, Any] | None = None
     terminal: dict[str, Any] | None = None
     terminal_line: int | None = None
     current_last_line: int | None = None
     wind_observations: list[tuple[int, int, int, int]] = []
     current_winning_seats: list[int] = []
+    complete_game_data: dict[str, dict[str, Any]] = {}
 
     def add_issue(
         line: int | None,
@@ -495,8 +537,10 @@ def validate_dataset(path: str | Path, *, max_errors: int = 100) -> ValidationRe
         category: str,
         message: str,
     ) -> None:
-        nonlocal error_count
+        nonlocal error_count, current_game_valid
         error_count += 1
+        if current_game_id is not None:
+            current_game_valid = False
         if len(issues) < max_errors:
             issues.append(ValidationIssue(
                 line=line,
@@ -551,6 +595,11 @@ def validate_dataset(path: str | Path, *, max_errors: int = 100) -> ValidationRe
         except (RecordError, KeyError, TypeError) as error:
             category = error.category if isinstance(error, RecordError) else "result"
             add_issue(terminal_line, current_game_id, category, str(error))
+        if current_game_valid and current_seed is not None:
+            complete_game_data[current_game_id] = {
+                "seed": current_seed,
+                "decision_keys": tuple(current_decision_keys),
+            }
 
     try:
         stream = Path(path).open("rb")
@@ -577,23 +626,29 @@ def validate_dataset(path: str | Path, *, max_errors: int = 100) -> ValidationRe
 
             if game_id != current_game_id:
                 finish_game()
-                if game_id in seen_game_ids:
-                    add_issue(
-                        line_number,
-                        game_id,
-                        "sequence",
-                        "game records are split into multiple non-contiguous blocks",
-                    )
+                repeated_game = game_id in seen_game_ids
+                if repeated_game:
+                    complete_game_data.pop(game_id, None)
                 seen_game_ids.add(game_id)
                 games_seen += 1
                 current_game_id = game_id
                 current_count = 0
+                current_seed = None
+                current_decision_keys = []
+                current_game_valid = not repeated_game
                 current_metadata = None
                 terminal = None
                 terminal_line = None
                 current_last_line = None
                 wind_observations = []
                 current_winning_seats = []
+                if repeated_game:
+                    add_issue(
+                        line_number,
+                        game_id,
+                        "sequence",
+                        "game records are split into multiple non-contiguous blocks",
+                    )
 
             current_last_line = line_number
             try:
@@ -610,6 +665,20 @@ def validate_dataset(path: str | Path, *, max_errors: int = 100) -> ValidationRe
                         "sequence",
                         f"expected decision_id {current_count}, found {parsed_record['decision_id']}",
                     )
+                seed = parsed_record["base_seed"]
+                if current_seed is None:
+                    current_seed = seed
+                elif current_seed != seed:
+                    add_issue(
+                        line_number,
+                        game_id,
+                        "sequence",
+                        "base_seed changed within the game",
+                    )
+                current_decision_keys.append((
+                    parsed_game_id,
+                    parsed_record["decision_id"],
+                ))
                 current_count += 1
 
                 stable_metadata = {
@@ -652,12 +721,164 @@ def validate_dataset(path: str | Path, *, max_errors: int = 100) -> ValidationRe
     finish_game()
     if records_seen == 0:
         add_issue(None, None, "format", "dataset is empty")
+    complete_game_ids = tuple(complete_game_data)
+    complete_game_seeds = tuple(
+        int(complete_game_data[game_id]["seed"])
+        for game_id in complete_game_ids
+    )
+    decision_keys = {
+        key
+        for game in complete_game_data.values()
+        for key in game["decision_keys"]
+    }
+    duplicate_decisions = sum(
+        len(game["decision_keys"]) - len(set(game["decision_keys"]))
+        for game in complete_game_data.values()
+    )
     return ValidationReport(
         records=records_seen,
         games=games_seen,
         error_count=error_count,
         issues=tuple(issues),
+        complete_games=len(complete_game_ids),
+        effective_decisions=len(decision_keys),
+        duplicate_decisions=duplicate_decisions,
+        complete_game_ids=complete_game_ids,
+        complete_game_seeds=complete_game_seeds,
+        measured_decisions_per_hour=(
+            float(measured_decisions_per_hour)
+            if measured_decisions_per_hour is not None
+            else None
+        ),
+        target_decisions=target_decisions,
     )
+
+
+def export_standard_sample_package(
+    dataset_path: str | Path,
+    output_path: str | Path,
+    report: ValidationReport,
+    *,
+    sample_games: int = 3,
+) -> Path:
+    if type(sample_games) is not int or sample_games < 1:
+        raise ValueError("sample_games must be a positive integer")
+    if report.measured_decisions_per_hour is None:
+        raise ValueError(
+            "sample package export requires measured_decisions_per_hour"
+        )
+
+    selected_game_ids = report.complete_game_ids[:sample_games]
+    if not selected_game_ids:
+        raise ValueError("no complete valid games are available for the sample package")
+
+    dataset_path = Path(dataset_path)
+    output_path = Path(output_path)
+    if dataset_path.resolve() == output_path.resolve():
+        raise ValueError("sample package output must not overwrite the source dataset")
+    selected = set(selected_game_ids)
+    raw_samples: list[bytes] = []
+    sample_records: list[dict[str, Any]] = []
+    with dataset_path.open("rb") as stream:
+        for raw_line in stream:
+            try:
+                record = json.loads(raw_line.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                continue
+            if isinstance(record, dict) and record.get("game_id") in selected:
+                raw_samples.append(
+                    raw_line if raw_line.endswith(b"\n") else raw_line + b"\n"
+                )
+                sample_records.append(record)
+
+    found_game_ids = {record["game_id"] for record in sample_records}
+    if found_game_ids != selected:
+        raise ValueError(
+            "could not extract every selected complete game from the source dataset"
+        )
+
+    sample_seeds = sorted({record["base_seed"] for record in sample_records})
+    sample_decision_keys = {
+        (record["game_id"], record["decision_id"])
+        for record in sample_records
+    }
+    manifest = {
+        "package_format": "mahjong-vlog-bc-standard-sample-v1",
+        "source_dataset": dataset_path.name,
+        "sample_file": "samples.jsonl",
+        "sample_games": len(found_game_ids),
+        "sample_records": len(sample_records),
+        "sample_unique_decisions": len(sample_decision_keys),
+        "unique_decision_key": ["game_id", "decision_id"],
+        "teacher": {
+            "strategy_versions": sorted({
+                record["strategy_version"] for record in sample_records
+            }),
+            "data_generation_versions": sorted({
+                record["data_gen_version"] for record in sample_records
+            }),
+            "ruleset_versions": sorted({
+                record["ruleset_version"] for record in sample_records
+            }),
+            "bot_styles": sorted({
+                record["bot_style"] for record in sample_records
+            }),
+        },
+        "seed_segment": {
+            "start": sample_seeds[0],
+            "end": sample_seeds[-1],
+            "seeds": sample_seeds,
+        },
+        "production": {
+            "measured_effective_decisions_per_hour": (
+                report.measured_decisions_per_hour
+            ),
+            "target_decisions": report.target_decisions,
+            "validated_effective_decisions": report.effective_decisions,
+            "remaining_decisions": report.remaining_decisions,
+            "estimated_remaining_hours": report.estimated_remaining_hours,
+            "benchmark_source": (
+                "generate_batch_data.py --benchmark; explicitly supplied by user"
+            ),
+        },
+    }
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with output_path.open("xb") as archive_stream:
+        with ZipFile(archive_stream, "w", compression=ZIP_DEFLATED) as archive:
+            archive.writestr("samples.jsonl", b"".join(raw_samples))
+            archive.writestr(
+                "manifest.json",
+                json.dumps(
+                    manifest,
+                    ensure_ascii=False,
+                    allow_nan=False,
+                    indent=2,
+                ).encode("utf-8"),
+            )
+    return output_path
+
+
+def _format_hours(hours: float) -> str:
+    days = int(hours // 24)
+    remaining_hours = hours - days * 24
+    return (
+        f"{hours:,.2f} 小時"
+        f"（{days:,} 天 {remaining_hours:.2f} 小時）"
+    )
+
+
+def _parse_measured_rate(value: str) -> float:
+    try:
+        rate = float(value.replace(",", "").strip())
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(
+            "measured decisions per hour must be a positive number"
+        ) from error
+    if not math.isfinite(rate) or rate <= 0:
+        raise argparse.ArgumentTypeError(
+            "measured decisions per hour must be a positive finite number"
+        )
+    return rate
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -671,10 +892,35 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("dataset", type=Path)
     parser.add_argument("--max-errors", type=int, default=100)
+    parser.add_argument("--target-decisions", type=int, default=1_000_000)
+    parser.add_argument(
+        "--measured-decisions-per-hour",
+        type=_parse_measured_rate,
+        help="資料生成器 benchmark 實測有效決策／小時",
+    )
+    parser.add_argument(
+        "--sample-package",
+        type=Path,
+        help="輸出標準樣本 ZIP（含原始 JSONL 與 manifest）",
+    )
+    parser.add_argument("--sample-games", type=int, default=3)
     args = parser.parse_args(argv)
 
     try:
-        report = validate_dataset(args.dataset, max_errors=args.max_errors)
+        report = validate_dataset(
+            args.dataset,
+            max_errors=args.max_errors,
+            measured_decisions_per_hour=args.measured_decisions_per_hour,
+            target_decisions=args.target_decisions,
+        )
+        package_path = None
+        if args.sample_package is not None:
+            package_path = export_standard_sample_package(
+                args.dataset,
+                args.sample_package,
+                report,
+                sample_games=args.sample_games,
+            )
     except (OSError, ValueError) as error:
         parser.exit(2, f"驗證無法執行：{error}\n")
 
@@ -682,6 +928,31 @@ def main(argv: list[str] | None = None) -> int:
         f"掃描 {report.records:,} 筆決策、{report.games:,} 局；"
         f"錯誤 {report.error_count:,}。"
     )
+    print(f"完整有效對局：{report.complete_games:,} 局")
+    print(
+        "有效決策筆數（(game_id, decision_id) 去重）："
+        f"{report.effective_decisions:,} 筆"
+    )
+    print(
+        f"目標 {report.target_decisions:,} 筆；"
+        f"尚需 {report.remaining_decisions:,} 筆。"
+    )
+    if report.measured_decisions_per_hour is None:
+        print(
+            "未提供生成 benchmark；無法估算每小時有效產速與剩餘時間。"
+            "請使用 --measured-decisions-per-hour。"
+        )
+    else:
+        print(
+            "實測有效產速："
+            f"{report.measured_decisions_per_hour:,.2f} 筆/小時"
+        )
+        print(
+            "預估補足至目標所需時間："
+            f"{_format_hours(report.estimated_remaining_hours or 0.0)}"
+        )
+    if package_path is not None:
+        print(f"標準樣本包：{package_path.resolve()}")
     for issue in report.issues:
         location = f"line {issue.line}" if issue.line is not None else "dataset"
         if issue.game_id:

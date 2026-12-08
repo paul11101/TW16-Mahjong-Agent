@@ -14,7 +14,7 @@
     4. python -m test_interface.run_real_game --delay 3
 
 安全：
-- 手牌張數不是 17、或有花牌時，--click 一律不點。
+- 手牌張數與副露數不符、或有花牌時，--click 一律不點。
 - 預設不重試（--max-retries 0）：重試用舊座標，打牌後手牌會左移，重點可能打到別張牌。
 - 滑鼠移到螢幕左上角可觸發 PyAutoGUI failsafe。
 - --clicks 2 會在同一個座標連點兩次（給「第一下選牌、第二下打出」的遊戲）；
@@ -33,9 +33,10 @@ from src.control.controller import AgentController
 from src.control.game_profile import (
     HAND_MY_TURN,
     ITAIWANMJ16,
+    DesktopWinds,
+    add_desktop_wind_args,
     check_hand_row,
     classify_hand,
-    state_from_visible_hand,
 )
 from src.control.mouse import MouseController
 from src.control.pipeline import EventIds, run_discard_turn
@@ -61,6 +62,7 @@ from test_interface.live_common import (
 
 SEAT = 0
 DEBUG_PATH = Path("data/processed/real_game_debug.png")
+WIND_NAMES = {None: "未知", 0: "東", 1: "南", 2: "西", 3: "北"}
 
 
 def _make_policy(use_shanten: bool):
@@ -125,7 +127,7 @@ def main() -> int:
                         help="滑鼠移動到目標的秒數（桌面遊戲常需要先 hover 才吃得到點擊；0 = 瞬間移動）")
     parser.add_argument("--templates", default="data/samples", help="視覺模板資料夾")
     parser.add_argument("--min-conf", type=float, default=0.6, help="視覺信心門檻")
-    parser.add_argument("--dealer", type=int, default=0, help="莊家的內部座位（0=自己 1=右 2=上 3=左）")
+    add_desktop_wind_args(parser)
     parser.add_argument("--melds", type=int, default=0, help="自己已副露幾組")
     parser.add_argument("--hover", action="store_true", help="滑鼠移到要打的牌上，不點擊")
     parser.add_argument("--click", action="store_true", help="真的點擊")
@@ -133,8 +135,9 @@ def main() -> int:
     parser.add_argument("--clicks", type=int, default=ITAIWANMJ16.discard_clicks, choices=(1, 2),
                     help="每次點擊連點幾下（預設依遊戲設定檔：愛台灣打麻將為 2）")
     parser.add_argument("--click-gap", type=float, default=0.25, help="連點之間的秒數")
-    parser.add_argument("--shanten", action="store_true", help="用向聽數策略（預設打第一張，先降低變數）")
+    parser.add_argument("--shanten", action="store_true", help="按向聽數和有效進張選牌（預設使用基準出牌策略）")
     args = parser.parse_args()
+    desktop_winds = DesktopWinds(dealer=args.dealer, round_wind=args.round_wind)
 
     if WindowLocator(args.title).find() is None:
         print(f"❌ 找不到遊戲視窗（標題含「{args.title}」）：請先開啟桌面版愛台灣打麻將，不要最小化")
@@ -169,8 +172,9 @@ def main() -> int:
         widths = sorted(b.w for b in boxes)
         print(f"牌框寬度中位數 {widths[len(widths) // 2]}px；y 範圍 {min(b.y for b in boxes)}~{max(b.y for b in boxes)}")
     print(f"手牌狀態：{status}（my_turn=可出牌 waiting=非自己回合 has_flower=有花牌 incomplete=張數不對）")
-    if len(boxes) < ITAIWANMJ16.hand_size:
-        print("⚠️ 偵測張數偏少：視覺目前每種牌只回一個位置，有重複牌（對子、刻子）時會漏掉")
+    expected_count = ITAIWANMJ16.hand_size - 3 * args.melds + int(is_my_turn is True)
+    if len(boxes) < expected_count:
+        print(f"⚠️ 手牌張數偏少：偵測 {len(boxes)} 張，依回合與副露數預期 {expected_count} 張，請檢查遮擋或漏辨識")
     if len(boxes) > ITAIWANMJ16.hand_size + 1:
         print("⚠️ 偵測張數超過 17：視覺有誤判（例如萬字牌下半部相同，被別張萬字模板誤認）")
 
@@ -200,13 +204,15 @@ def main() -> int:
     if not args.click:
         plan = None
         if boxes:
-            state = state_from_visible_hand("real_preview", hand, seat=SEAT, dealer=args.dealer)
+            state = desktop_winds.make_state("real_preview", hand, seat=SEAT)
             try:
                 legal = actions_to_legal_actions(
                     LegalActionGenerator().get_turn_player_actions(hand=list(hand))
                 )
-                decision = policy.decide(game_state_to_observation(state, seat=SEAT), legal)
+                observation = desktop_winds.apply_to(game_state_to_observation(state, seat=SEAT))
+                decision = policy.decide(observation, legal)
                 plan = plan_discard_click(decision, mapper, region)
+                print(f"策略風位：自風={WIND_NAMES[observation.seat_wind]} 圈風={WIND_NAMES[observation.round_wind]}")
                 print(f"策略選擇：{decision.action.id}（{decision.reason}）")
                 print(f"  frame {plan.frame_point} -> 螢幕 {plan.screen_point}")
             except (ValueError, TileMappingError) as exc:
@@ -225,7 +231,7 @@ def main() -> int:
 
     # 4. 共用出牌流程產生正式的決策、座標與操作回執。
     game_id = "real_" + datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    state = state_from_visible_hand(game_id, hand, seat=SEAT, dealer=args.dealer)
+    state = desktop_winds.make_state(game_id, hand, seat=SEAT)
 
     mouse = make_mouse(duration=args.move_duration, clicks=args.clicks, gap=args.click_gap)
 
@@ -241,6 +247,7 @@ def main() -> int:
                 game_id=game_id, ids=EventIds(), logger=logger, policy=policy,
                 foreground_check=session.locator.is_foreground,
                 verifier=verifier, retry=retry,
+                desktop_winds=desktop_winds,
             )
         finally:
             controller.stop()

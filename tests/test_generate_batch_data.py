@@ -1,13 +1,20 @@
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from scripts.generate_batch_data import (
+    BatchIntegrityError,
     generate_batch_data,
+    iter_game_records,
     load_config,
+    main,
+    measure_simulation_performance,
+    validate_batch_integrity,
     validate_positive_int,
 )
+from src.rules.opponent_pool import OpponentPool
 
 
 def test_batch_data_writes_game_shards_with_required_fields(tmp_path):
@@ -50,3 +57,106 @@ def test_json_config_and_validation(tmp_path):
     assert load_config(config)["base_seed"] == 11
     with pytest.raises(ValueError, match="positive"):
         validate_positive_int("num_games", 0)
+
+
+def test_performance_metrics_and_fixed_seed_replay_are_deterministic(monkeypatch):
+    times = iter((10.0, 12.0))
+    monkeypatch.setattr("scripts.generate_batch_data.time.perf_counter", lambda: next(times))
+    pool = OpponentPool({"balanced": 1})
+
+    def game_summary():
+        records = list(iter_game_records(1, 20261208, opponent_pool=pool))
+        terminal = records[-1]["game_metadata"]["terminal"]
+        return terminal["result"]["scores_dict"], terminal["decision_count"]
+
+    first_replay = game_summary()
+    performance = measure_simulation_performance(
+        1,
+        20261208,
+        opponent_pool=pool,
+    )
+    second_replay = game_summary()
+
+    assert first_replay == second_replay
+    assert len(first_replay[0]) == 4
+    assert performance.games == 1
+    assert performance.simulation_steps == performance.effective_decisions
+    assert performance.simulation_steps == first_replay[1]
+    assert performance.steps_per_second == first_replay[1] / 2
+    assert performance.decisions_per_hour == first_replay[1] * 1800
+
+
+def test_benchmark_cli_prints_performance_metrics(capsys, monkeypatch):
+    monkeypatch.setattr(
+        "scripts.generate_batch_data.measure_simulation_performance",
+        lambda num_games, base_seed, opponent_pool=None: SimpleNamespace(
+            games=num_games,
+            simulation_steps=100,
+            effective_decisions=100,
+            steps_per_second=50.0,
+            decisions_per_hour=180000.0,
+        ),
+    )
+
+    assert main(["--benchmark", "--num-games", "1", "--base-seed", "7"]) == 0
+    output = capsys.readouterr().out
+    assert "每秒模擬步數：50.00 步/秒" in output
+    assert "每小時可產出的有效決策筆數：180000.00 筆/小時" in output
+
+
+def test_multiprocess_generation_matches_single_process_records(tmp_path):
+    pool = OpponentPool({"balanced": 1})
+    single_files = generate_batch_data(
+        4,
+        2,
+        31000,
+        tmp_path / "single",
+        opponent_pool=pool,
+    )
+    parallel_files = generate_batch_data(
+        4,
+        2,
+        31000,
+        tmp_path / "parallel",
+        opponent_pool=pool,
+        workers=2,
+    )
+
+    def load_records(files):
+        return [
+            json.loads(line)
+            for path in sorted(files)
+            for line in path.read_text(encoding="utf-8").splitlines()
+        ]
+
+    single_records = load_records(single_files)
+    parallel_records = load_records(parallel_files)
+
+    assert single_records == parallel_records
+    assert {path.parent.name for path in parallel_files} == {
+        "worker_001",
+        "worker_002",
+    }
+    assert {
+        record["base_seed"]
+        for record in parallel_records
+        if record["decision_id"] == "0"
+    } == {31000, 31001, 31002, 31003}
+
+
+def test_integrity_checker_reports_duplicate_seed_first(tmp_path):
+    files = generate_batch_data(2, 1, 32000, tmp_path)
+    second_file = files[1]
+    rows = [
+        json.loads(line)
+        for line in second_file.read_text(encoding="utf-8").splitlines()
+    ]
+    for row in rows:
+        row["base_seed"] = 32000
+    second_file.write_text(
+        "".join(json.dumps(row) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(BatchIntegrityError, match="種子 32000 重複"):
+        validate_batch_integrity(files, (32000, 32001))

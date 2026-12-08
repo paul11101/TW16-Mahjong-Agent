@@ -13,10 +13,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from argparse import ArgumentParser
+from dataclasses import dataclass, replace
 from typing import Sequence
 
 from src.rules.game_state import GameState, PlayerState
+from src.strategy.interfaces import Observation
 
 
 @dataclass(frozen=True)
@@ -26,6 +28,40 @@ class GameProfile:
     exclude_titles: tuple[str, ...] = ()
     hand_size: int = 16  # 台麻 16 張；輪到自己摸牌後是 17 張
     discard_clicks: int = 1  # 出牌要點幾下（同一座標連點）
+
+
+@dataclass(frozen=True)
+class DesktopWinds:
+    """保存本局人工確認的莊家和圈風，空值表示尚未確認。"""
+
+    dealer: int | None = None
+    round_wind: int | None = None
+
+    def make_state(self, game_id: str, hand: Sequence[int], *, seat: int) -> GameState:
+        """建立規則用的牌局狀態，填入已知莊家和圈風。"""
+        state = state_from_visible_hand(game_id, hand, seat=seat, dealer=self.dealer or 0)
+        if self.round_wind is not None:
+            state.round_wind = self.round_wind
+        return state
+
+    def apply_to(self, observation: Observation) -> Observation:
+        """將桌面已知風位帶入策略觀測，牌牆張數仍保留未知。"""
+        seat_wind = None if self.dealer is None else (observation.seat - self.dealer) % 4
+        return replace(
+            observation, seat_wind=seat_wind, round_wind=self.round_wind, remaining_tiles=None,
+        )
+
+
+def add_desktop_wind_args(parser: ArgumentParser) -> None:
+    """讓兩支桌面工具使用同一組風位參數。"""
+    parser.add_argument(
+        "--dealer", type=int, choices=range(4),
+        help="莊家的座位（0=自己、1=右、2=上、3=左；省略時自風為未知）",
+    )
+    parser.add_argument(
+        "--round-wind", type=int, choices=range(4),
+        help="圈風（0=東、1=南、2=西、3=北；省略時圈風為未知）",
+    )
 
 
 ITAIWANMJ16 = GameProfile(
@@ -102,8 +138,8 @@ def check_hand_row(
 ) -> list[str]:
     """檢查視覺回傳的手牌牌框「排得像不像一排手牌」；回傳問題清單，空清單代表沒問題。
 
-    只數張數不夠：視覺每種牌只回一個位置時，漏掉重複牌、又誤判出別張牌，
-    張數剛好可能還是 16。真正的手牌是一排等寬、緊貼、同高的牌，所以檢查：
+    漏牌和誤判可能同時發生，讓總張數看起來正確。
+    真正的手牌是一排等寬、緊貼、同高的牌，所以檢查：
     - 相鄰牌框之間不能有大縫隙（> 牌寬 * max_gap_ratio -> 漏牌）
     - 相鄰牌框不能大量重疊（> 牌寬 * max_overlap_ratio -> 誤判）
     - 每張牌的 y 不能偏離手牌列中位數太多

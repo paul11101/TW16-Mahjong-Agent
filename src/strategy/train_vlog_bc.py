@@ -18,7 +18,21 @@ from src.strategy.vlog_executor import build_executor
 DEFAULT_DATASET = DATA_DIR / VERSION / DATA_FILE
 DEFAULT_RUNS = DATA_DIR.parents[1] / "exports" / "strategy"
 
-def run_epoch(model: nn.Module, loader: DataLoader, optimizer=None) -> dict:
+def training_device(name: str) -> torch.device:
+    # 自動模式優先使用 CUDA，無法使用時切回 CPU。
+    if name == "auto":
+        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    if name not in ("cuda", "cpu"):
+        raise ValueError(f"未知的訓練裝置: {name}")
+
+    if name == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError("指定了 CUDA, 但目前的 PyTorch 無法使用 CUDA")
+
+    return torch.device(name)
+
+
+def run_epoch(model: nn.Module, loader: DataLoader, optimizer=None, *, device="cpu") -> dict:
     # 訓練時計算梯度並更新權重，驗證時使用評估模式
     training = optimizer is not None
     model.train(training)
@@ -28,9 +42,11 @@ def run_epoch(model: nn.Module, loader: DataLoader, optimizer=None) -> dict:
 
     with torch.set_grad_enabled(training):
         for batch in loader:
-            mask = batch["action_mask"]
-            target = batch["action_index"]
-            logits = model(batch["features"])
+            # 資料集留在主記憶體，每次只把目前批次送到模型所在裝置。
+            features = batch["features"].to(device, non_blocking=True)
+            mask = batch["action_mask"].to(device, non_blocking=True)
+            target = batch["action_index"].to(device, non_blocking=True)
+            logits = model(features)
 
             if not torch.isfinite(logits).all():
                 raise ValueError("non-finite logits")
@@ -88,9 +104,15 @@ def train_bc(
         lr: float = 0.001,
         seed: int = 42,
         version: str = "bc_v1",
+        device: str = "auto",
 ) -> Path:
     if epochs < 1 or batch_size < 1 or not math.isfinite(lr) or lr <= 0:
         raise ValueError("epochs, batch_size and lr must be positive")
+
+    target_device = training_device(device)
+    gpu = target_device.type == "cuda"
+    device_name = torch.cuda.get_device_name(target_device) if gpu else "CPU"
+    print(f"訓練裝置：{target_device.type}（{device_name}）", flush=True)
 
     dataset = Path(dataset).resolve()
     # 依完整對局切分資料，保留測試集供後續評測
@@ -104,15 +126,20 @@ def train_bc(
 
     # 訓練資料用獨立的亂數產生器洗牌，相同種子可以重現批次順序。
     shuffle_rng = torch.Generator().manual_seed(seed)
-    train_loader = DataLoader(split.train, batch_size=batch_size, shuffle=True, generator=shuffle_rng)
-    val_loader = DataLoader(split.val, batch_size=batch_size)
+    train_loader = DataLoader(
+        split.train, batch_size=batch_size, shuffle=True, generator=shuffle_rng, pin_memory=gpu,
+    )
+    val_loader = DataLoader(split.val, batch_size=batch_size, pin_memory=gpu)
 
     torch.manual_seed(seed)
     # 依指定版本建立模型，兩個版本沿用相同的資料切分與訓練流程。
-    model = build_executor(version)
+    model = build_executor(version).to(target_device)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
 
-    config = {"epochs": epochs, "batch_size": batch_size, "lr": lr, "seed": seed}
+    config = {
+        "epochs": epochs, "batch_size": batch_size, "lr": lr, "seed": seed,
+        "device": target_device.type, "device_name": device_name,
+    }
     # 記下資料檔雜湊與切分筆數，日後可核對這組權重的訓練來源
     source = {
         "path": str(dataset),
@@ -129,8 +156,8 @@ def train_bc(
     history = []
 
     for epoch in range(1, epochs + 1):
-        train = run_epoch(model, train_loader, optimizer)
-        val = run_epoch(model, val_loader)
+        train = run_epoch(model, train_loader, optimizer, device=target_device)
+        val = run_epoch(model, val_loader, device=target_device)
         history.append({"epoch": epoch, "train": train, "val": val})
 
         for phase, metrics in (("train", train), ("val", val)):
@@ -170,6 +197,7 @@ def main() -> None:
     parser.add_argument("--lr", type=float, default=0.001)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--version", choices=("bc_v1", "bc_v2"), default="bc_v1")
+    parser.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
     args = parser.parse_args()
 
     if not args.dataset.is_file():
@@ -177,7 +205,7 @@ def main() -> None:
 
     checkpoint = train_bc(
         args.dataset, args.runs_dir, epochs=args.epochs,
-        batch_size=args.batch_size, lr=args.lr, seed=args.seed, version=args.version,
+        batch_size=args.batch_size, lr=args.lr, seed=args.seed, version=args.version, device=args.device,
     )
     print(f"訓練結果已保存：{checkpoint.resolve()}")
 

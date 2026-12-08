@@ -12,10 +12,10 @@ from src.control.errors import (
     ERR_FRAME_SIZE_CHANGED,
     ERR_WINDOW_NOT_FOREGROUND,
 )
-from src.control.game_profile import HAND_WAITING, classify_hand, state_from_visible_hand
+from src.control.game_profile import HAND_WAITING, DesktopWinds, classify_hand
 from src.control.state_guard import check_state
 from src.control.verifier import VerifyResult
-from src.control.vision_adapter import ConfirmedMeldFrame, boxes_from_cards
+from src.control.vision_adapter import ConfirmedMeldFrame, boxes_from_cards, needs_recapture
 from src.rules.game_state import Meld
 from src.rules.legal_actions import LegalActionGenerator
 from src.strategy.adapters import actions_to_legal_actions, game_state_to_observation
@@ -54,7 +54,9 @@ def read_meld_prompt(data, back, seat, meld_count, min_confidence):
     return MeldPrompt(tile, player, hand)
 
 
-def choose_single_meld(prompt, buttons, own_melds, policy, game_id, seat):
+def choose_single_meld(
+    prompt, buttons, own_melds, policy, game_id, seat, *, desktop_winds: DesktopWinds = DesktopWinds(),
+):
     """沿用規則與策略，只提供可見且無須再選組合的副露候選。"""
     observed_copies = prompt.hand.count(prompt.tile) + sum(
         meld.tiles.count(prompt.tile) for meld in own_melds
@@ -76,12 +78,11 @@ def choose_single_meld(prompt, buttons, own_melds, policy, game_id, seat):
     if len(choices) == 1:
         return None
 
-    state = state_from_visible_hand(game_id, prompt.hand, seat=seat)
+    state = desktop_winds.make_state(game_id, prompt.hand, seat=seat)
     state.current_turn = prompt.player_id
     state.players[seat].melds = list(own_melds)
     state.players[prompt.player_id].discards = [prompt.tile]
-    # 牌牆數字目前未辨識，策略只得到畫面可證實的公共資訊。
-    observation = replace(game_state_to_observation(state, seat), remaining_tiles=None)
+    observation = desktop_winds.apply_to(game_state_to_observation(state, seat))
     decision = policy.decide(observation, choices)
     if decision.action not in choices:
         raise ValueError("反應策略回傳的動作不在當前畫面可執行的候選中")
@@ -161,7 +162,7 @@ class MeldVerifier:
                 return result(polls, ERR_CAPTURE_FAILED)
             if self.frame_size is not None and (frame.shape[1], frame.shape[0]) != self.frame_size:
                 return result(polls, ERR_FRAME_SIZE_CHANGED)
-            if previous is not None and previous.matches(frame):
+            if previous is not None and not needs_recapture(previous.state) and previous.matches(frame):
                 self.confirmed_frame = replace(previous, frame=frame)
                 return result(polls)
 
@@ -179,7 +180,8 @@ class MeldVerifier:
                 previous = None
                 continue
             current = ConfirmedMeldFrame(frame, data, self.vision.last_back, self.min_confidence)
-            if previous is not None:
+            # 副露第一幀的張數驟降可能是正常變化，仍要等下一幀穩定才能放行。
+            if previous is not None and not needs_recapture(data):
                 self.confirmed_frame = current
                 return result(polls)
             previous = current

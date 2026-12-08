@@ -1,0 +1,6362 @@
+{
+  "suite_version": 1,
+  "agent": "bc_v2",
+  "agent_strategy_version": "model_bc_v2",
+  "config": {
+    "dealer_seat": 0,
+    "wall_seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "seat_rotation": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "ruleset": {
+      "ruleset_version": "1.0.0",
+      "rule_name": "Taiwan_16_Cards_Standard",
+      "hand_size": 16,
+      "rule_mechanics": {
+        "strict_pass_rule": true,
+        "reserved_wall_tiles": 16,
+        "auto_flower_replacement": true
+      },
+      "scoring_tai": {
+        "base_tai": 1,
+        "dealer_tai": 1,
+        "self_draw": 1,
+        "in_hand": 1,
+        "ping_hu": 1,
+        "flower": 1,
+        "triplet_dragon": 1,
+        "peng_peng_hu": 4,
+        "hun_yi_se": 4,
+        "qing_yi_se": 8,
+        "da_san_yuan": 8,
+        "da_si_xi": 16
+      }
+    },
+    "max_steps": 500,
+    "opponent_seed_derivation": "configured_seed + wall_seed * 4 + absolute_seat"
+  },
+  "planned_games": 40,
+  "completed_games": 40,
+  "failed_games": 0,
+  "metadata": {
+    "eval_env_version": "1.0.0",
+    "ruleset_version": "1.0.0",
+    "model_version": "bc_v2",
+    "checkpoint_sha256": "9eda083d32bc18b8e2aa39c7f6c6ab6a3b2d95b98784f4d52926161ee648be62",
+    "wall_seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "dealer_seat": 0,
+    "seat_rotation": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "opponent_seed_derivation": "configured_seed + wall_seed * 4 + absolute_seat",
+    "opponent_lineup": [
+      {
+        "name": "aggressive_3",
+        "description": "三家積極鳴牌型",
+        "opponents": [
+          {
+            "policy": "weighted",
+            "style": "aggressive",
+            "seed": 201,
+            "style_parameters": {
+              "baseline_weight": 0.25,
+              "shanten_weight": 1.0,
+              "chi_bias": 2.0,
+              "pong_bias": 2.0,
+              "kong_bias": 1.5,
+              "honor_keep_weight": 0.0,
+              "safe_tile_weight": 0.0
+            }
+          },
+          {
+            "policy": "weighted",
+            "style": "aggressive",
+            "seed": 202,
+            "style_parameters": {
+              "baseline_weight": 0.25,
+              "shanten_weight": 1.0,
+              "chi_bias": 2.0,
+              "pong_bias": 2.0,
+              "kong_bias": 1.5,
+              "honor_keep_weight": 0.0,
+              "safe_tile_weight": 0.0
+            }
+          },
+          {
+            "policy": "weighted",
+            "style": "aggressive",
+            "seed": 203,
+            "style_parameters": {
+              "baseline_weight": 0.25,
+              "shanten_weight": 1.0,
+              "chi_bias": 2.0,
+              "pong_bias": 2.0,
+              "kong_bias": 1.5,
+              "honor_keep_weight": 0.0,
+              "safe_tile_weight": 0.0
+            }
+          }
+        ]
+      },
+      {
+        "name": "menzen_defensive_3",
+        "description": "三家門清防守型",
+        "opponents": [
+          {
+            "policy": "weighted",
+            "style": "menzen_defensive",
+            "seed": 301,
+            "style_parameters": {
+              "baseline_weight": 0.5,
+              "shanten_weight": 0.5,
+              "chi_bias": -2.0,
+              "pong_bias": -1.5,
+              "kong_bias": -0.5,
+              "honor_keep_weight": 1.0,
+              "safe_tile_weight": 2.0
+            }
+          },
+          {
+            "policy": "weighted",
+            "style": "menzen_defensive",
+            "seed": 302,
+            "style_parameters": {
+              "baseline_weight": 0.5,
+              "shanten_weight": 0.5,
+              "chi_bias": -2.0,
+              "pong_bias": -1.5,
+              "kong_bias": -0.5,
+              "honor_keep_weight": 1.0,
+              "safe_tile_weight": 2.0
+            }
+          },
+          {
+            "policy": "weighted",
+            "style": "menzen_defensive",
+            "seed": 303,
+            "style_parameters": {
+              "baseline_weight": 0.5,
+              "shanten_weight": 0.5,
+              "chi_bias": -2.0,
+              "pong_bias": -1.5,
+              "kong_bias": -0.5,
+              "honor_keep_weight": 1.0,
+              "safe_tile_weight": 2.0
+            }
+          }
+        ]
+      }
+    ],
+    "completed_games": 40,
+    "fallback_count": 0,
+    "model_fallback_count": 0,
+    "agent_illegal_action_interceptions": 0,
+    "illegal_action_interceptions": 0,
+    "wins": 1,
+    "win_rate": 0.025,
+    "self_draws": 1,
+    "self_draw_rate": 0.025,
+    "deal_ins": 5,
+    "deal_in_rate": 0.125,
+    "draws": 22,
+    "draw_tenpai": 1,
+    "draw_tenpai_rate": 0.045454545454545456,
+    "mean_score_delta": -10.0
+  },
+  "summary": {
+    "games": 40,
+    "wins": 1,
+    "self_draws": 1,
+    "deal_ins": 5,
+    "draws": 22,
+    "draw_tenpai": 1,
+    "draw_tenpai_rate": 0.045454545454545456,
+    "total_fans": 2,
+    "mean_fans_per_win": 2.0,
+    "mean_fans_per_game": 0.05,
+    "total_score_delta": -400,
+    "mean_score_delta": -10.0,
+    "illegal_actions": 0,
+    "agent_illegal_actions": 0,
+    "win_rate": 0.025,
+    "self_draw_rate": 0.025,
+    "deal_in_rate": 0.125
+  },
+  "opponent_lineups": [
+    {
+      "name": "aggressive_3",
+      "description": "三家積極鳴牌型",
+      "planned_games": 20,
+      "completed_games": 20,
+      "failed_games": 0,
+      "summary": {
+        "games": 20,
+        "wins": 0,
+        "self_draws": 0,
+        "deal_ins": 5,
+        "draws": 4,
+        "draw_tenpai": 0,
+        "draw_tenpai_rate": 0.0,
+        "total_fans": 0,
+        "mean_fans_per_win": 0.0,
+        "mean_fans_per_game": 0.0,
+        "total_score_delta": -1000,
+        "mean_score_delta": -50.0,
+        "illegal_actions": 0,
+        "agent_illegal_actions": 0,
+        "win_rate": 0.0,
+        "self_draw_rate": 0.0,
+        "deal_in_rate": 0.25
+      },
+      "model_counters": {
+        "model_decisions": 955,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      },
+      "by_seat": {
+        "east": {
+          "games": 5,
+          "wins": 0,
+          "self_draws": 0,
+          "deal_ins": 2,
+          "draws": 1,
+          "draw_tenpai": 0,
+          "draw_tenpai_rate": 0.0,
+          "total_fans": 0,
+          "mean_fans_per_win": 0.0,
+          "mean_fans_per_game": 0.0,
+          "total_score_delta": -200,
+          "mean_score_delta": -40.0,
+          "illegal_actions": 0,
+          "agent_illegal_actions": 0,
+          "win_rate": 0.0,
+          "self_draw_rate": 0.0,
+          "deal_in_rate": 0.4
+        },
+        "south": {
+          "games": 5,
+          "wins": 0,
+          "self_draws": 0,
+          "deal_ins": 1,
+          "draws": 0,
+          "draw_tenpai": 0,
+          "draw_tenpai_rate": 0.0,
+          "total_fans": 0,
+          "mean_fans_per_win": 0.0,
+          "mean_fans_per_game": 0.0,
+          "total_score_delta": -200,
+          "mean_score_delta": -40.0,
+          "illegal_actions": 0,
+          "agent_illegal_actions": 0,
+          "win_rate": 0.0,
+          "self_draw_rate": 0.0,
+          "deal_in_rate": 0.2
+        },
+        "west": {
+          "games": 5,
+          "wins": 0,
+          "self_draws": 0,
+          "deal_ins": 1,
+          "draws": 1,
+          "draw_tenpai": 0,
+          "draw_tenpai_rate": 0.0,
+          "total_fans": 0,
+          "mean_fans_per_win": 0.0,
+          "mean_fans_per_game": 0.0,
+          "total_score_delta": -500,
+          "mean_score_delta": -100.0,
+          "illegal_actions": 0,
+          "agent_illegal_actions": 0,
+          "win_rate": 0.0,
+          "self_draw_rate": 0.0,
+          "deal_in_rate": 0.2
+        },
+        "north": {
+          "games": 5,
+          "wins": 0,
+          "self_draws": 0,
+          "deal_ins": 1,
+          "draws": 2,
+          "draw_tenpai": 0,
+          "draw_tenpai_rate": 0.0,
+          "total_fans": 0,
+          "mean_fans_per_win": 0.0,
+          "mean_fans_per_game": 0.0,
+          "total_score_delta": -100,
+          "mean_score_delta": -20.0,
+          "illegal_actions": 0,
+          "agent_illegal_actions": 0,
+          "win_rate": 0.0,
+          "self_draw_rate": 0.0,
+          "deal_in_rate": 0.2
+        }
+      },
+      "games": [
+        {
+          "agent": "bc_v2",
+          "lineup": "aggressive_3",
+          "wall_seed": 0,
+          "agent_seat": 0,
+          "agent_seat_name": "east",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": false,
+          "tenpai_by_seat": {
+            "0": false,
+            "1": true,
+            "2": false,
+            "3": true
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 202
+            },
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 204
+            },
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 206
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 60,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "aggressive_3",
+          "wall_seed": 0,
+          "agent_seat": 1,
+          "agent_seat_name": "south",
+          "dealer_seat": 0,
+          "outcome": "loss",
+          "win_type": "discard_win",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": null,
+          "tenpai_by_seat": {
+            "0": null,
+            "1": null,
+            "2": null,
+            "3": null
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 203
+            },
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 205
+            },
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 203
+            }
+          ],
+          "winner_seats": [
+            3
+          ],
+          "winners": [
+            {
+              "seat": 3,
+              "total_fans": 1,
+              "fan_breakdown": [
+                {
+                  "name": "底台",
+                  "fans": 1
+                }
+              ]
+            }
+          ],
+          "loser_seat": 0,
+          "flow_reason": null,
+          "wall_count_at_end": 23,
+          "score_delta": {
+            "0": -100,
+            "1": 0,
+            "2": 0,
+            "3": 100
+          },
+          "final_scores": {
+            "0": 19900,
+            "1": 20000,
+            "2": 20000,
+            "3": 20100
+          },
+          "model_counters_delta": {
+            "model_decisions": 54,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "aggressive_3",
+          "wall_seed": 0,
+          "agent_seat": 2,
+          "agent_seat_name": "west",
+          "dealer_seat": 0,
+          "outcome": "loss",
+          "win_type": "discard_win",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": null,
+          "tenpai_by_seat": {
+            "0": null,
+            "1": null,
+            "2": null,
+            "3": null
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 204
+            },
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 202
+            },
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 204
+            }
+          ],
+          "winner_seats": [
+            1
+          ],
+          "winners": [
+            {
+              "seat": 1,
+              "total_fans": 1,
+              "fan_breakdown": [
+                {
+                  "name": "底台",
+                  "fans": 1
+                }
+              ]
+            }
+          ],
+          "loser_seat": 3,
+          "flow_reason": null,
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 100,
+            "2": 0,
+            "3": -100
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20100,
+            "2": 20000,
+            "3": 19900
+          },
+          "model_counters_delta": {
+            "model_decisions": 66,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "aggressive_3",
+          "wall_seed": 0,
+          "agent_seat": 3,
+          "agent_seat_name": "north",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": false,
+          "tenpai_by_seat": {
+            "0": true,
+            "1": true,
+            "2": true,
+            "3": false
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 201
+            },
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 203
+            },
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 205
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 69,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "aggressive_3",
+          "wall_seed": 1,
+          "agent_seat": 0,
+          "agent_seat_name": "east",
+          "dealer_seat": 0,
+          "outcome": "loss",
+          "win_type": "discard_win",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": true,
+          "agent_total_fans": null,
+          "agent_score_delta": -100,
+          "draw_tenpai": null,
+          "tenpai_by_seat": {
+            "0": null,
+            "1": null,
+            "2": null,
+            "3": null
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 206
+            },
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 208
+            },
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 210
+            }
+          ],
+          "winner_seats": [
+            3
+          ],
+          "winners": [
+            {
+              "seat": 3,
+              "total_fans": 1,
+              "fan_breakdown": [
+                {
+                  "name": "底台",
+                  "fans": 1
+                }
+              ]
+            }
+          ],
+          "loser_seat": 0,
+          "flow_reason": null,
+          "wall_count_at_end": 39,
+          "score_delta": {
+            "0": -100,
+            "1": 0,
+            "2": 0,
+            "3": 100
+          },
+          "final_scores": {
+            "0": 19900,
+            "1": 20000,
+            "2": 20000,
+            "3": 20100
+          },
+          "model_counters_delta": {
+            "model_decisions": 44,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "aggressive_3",
+          "wall_seed": 1,
+          "agent_seat": 1,
+          "agent_seat_name": "south",
+          "dealer_seat": 0,
+          "outcome": "loss",
+          "win_type": "discard_win",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": null,
+          "tenpai_by_seat": {
+            "0": null,
+            "1": null,
+            "2": null,
+            "3": null
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 207
+            },
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 209
+            },
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 207
+            }
+          ],
+          "winner_seats": [
+            2
+          ],
+          "winners": [
+            {
+              "seat": 2,
+              "total_fans": 1,
+              "fan_breakdown": [
+                {
+                  "name": "底台",
+                  "fans": 1
+                }
+              ]
+            }
+          ],
+          "loser_seat": 0,
+          "flow_reason": null,
+          "wall_count_at_end": 45,
+          "score_delta": {
+            "0": -100,
+            "1": 0,
+            "2": 100,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 19900,
+            "1": 20000,
+            "2": 20100,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 41,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "aggressive_3",
+          "wall_seed": 1,
+          "agent_seat": 2,
+          "agent_seat_name": "west",
+          "dealer_seat": 0,
+          "outcome": "loss",
+          "win_type": "discard_win",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": true,
+          "agent_total_fans": null,
+          "agent_score_delta": -200,
+          "draw_tenpai": null,
+          "tenpai_by_seat": {
+            "0": null,
+            "1": null,
+            "2": null,
+            "3": null
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 208
+            },
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 206
+            },
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 208
+            }
+          ],
+          "winner_seats": [
+            0
+          ],
+          "winners": [
+            {
+              "seat": 0,
+              "total_fans": 2,
+              "fan_breakdown": [
+                {
+                  "name": "底台",
+                  "fans": 1
+                },
+                {
+                  "name": "莊家台",
+                  "fans": 1
+                }
+              ]
+            }
+          ],
+          "loser_seat": 2,
+          "flow_reason": null,
+          "wall_count_at_end": 57,
+          "score_delta": {
+            "0": 200,
+            "1": 0,
+            "2": -200,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20200,
+            "1": 20000,
+            "2": 19800,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 27,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "aggressive_3",
+          "wall_seed": 1,
+          "agent_seat": 3,
+          "agent_seat_name": "north",
+          "dealer_seat": 0,
+          "outcome": "loss",
+          "win_type": "discard_win",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": null,
+          "tenpai_by_seat": {
+            "0": null,
+            "1": null,
+            "2": null,
+            "3": null
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 205
+            },
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 207
+            },
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 209
+            }
+          ],
+          "winner_seats": [
+            0
+          ],
+          "winners": [
+            {
+              "seat": 0,
+              "total_fans": 2,
+              "fan_breakdown": [
+                {
+                  "name": "底台",
+                  "fans": 1
+                },
+                {
+                  "name": "莊家台",
+                  "fans": 1
+                }
+              ]
+            }
+          ],
+          "loser_seat": 2,
+          "flow_reason": null,
+          "wall_count_at_end": 48,
+          "score_delta": {
+            "0": 200,
+            "1": 0,
+            "2": -200,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20200,
+            "1": 20000,
+            "2": 19800,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 34,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "aggressive_3",
+          "wall_seed": 2,
+          "agent_seat": 0,
+          "agent_seat_name": "east",
+          "dealer_seat": 0,
+          "outcome": "loss",
+          "win_type": "discard_win",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": null,
+          "tenpai_by_seat": {
+            "0": null,
+            "1": null,
+            "2": null,
+            "3": null
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 210
+            },
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 212
+            },
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 214
+            }
+          ],
+          "winner_seats": [
+            2
+          ],
+          "winners": [
+            {
+              "seat": 2,
+              "total_fans": 1,
+              "fan_breakdown": [
+                {
+                  "name": "底台",
+                  "fans": 1
+                }
+              ]
+            }
+          ],
+          "loser_seat": 1,
+          "flow_reason": null,
+          "wall_count_at_end": 50,
+          "score_delta": {
+            "0": 0,
+            "1": -100,
+            "2": 100,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 19900,
+            "2": 20100,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 32,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "aggressive_3",
+          "wall_seed": 2,
+          "agent_seat": 1,
+          "agent_seat_name": "south",
+          "dealer_seat": 0,
+          "outcome": "loss",
+          "win_type": "discard_win",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": null,
+          "tenpai_by_seat": {
+            "0": null,
+            "1": null,
+            "2": null,
+            "3": null
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 211
+            },
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 213
+            },
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 211
+            }
+          ],
+          "winner_seats": [
+            3
+          ],
+          "winners": [
+            {
+              "seat": 3,
+              "total_fans": 1,
+              "fan_breakdown": [
+                {
+                  "name": "底台",
+                  "fans": 1
+                }
+              ]
+            }
+          ],
+          "loser_seat": 0,
+          "flow_reason": null,
+          "wall_count_at_end": 26,
+          "score_delta": {
+            "0": -100,
+            "1": 0,
+            "2": 0,
+            "3": 100
+          },
+          "final_scores": {
+            "0": 19900,
+            "1": 20000,
+            "2": 20000,
+            "3": 20100
+          },
+          "model_counters_delta": {
+            "model_decisions": 57,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "aggressive_3",
+          "wall_seed": 2,
+          "agent_seat": 2,
+          "agent_seat_name": "west",
+          "dealer_seat": 0,
+          "outcome": "loss",
+          "win_type": "discard_win",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": null,
+          "tenpai_by_seat": {
+            "0": null,
+            "1": null,
+            "2": null,
+            "3": null
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 212
+            },
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 210
+            },
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 212
+            }
+          ],
+          "winner_seats": [
+            3
+          ],
+          "winners": [
+            {
+              "seat": 3,
+              "total_fans": 1,
+              "fan_breakdown": [
+                {
+                  "name": "底台",
+                  "fans": 1
+                }
+              ]
+            }
+          ],
+          "loser_seat": 1,
+          "flow_reason": null,
+          "wall_count_at_end": 21,
+          "score_delta": {
+            "0": 0,
+            "1": -100,
+            "2": 0,
+            "3": 100
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 19900,
+            "2": 20000,
+            "3": 20100
+          },
+          "model_counters_delta": {
+            "model_decisions": 61,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "aggressive_3",
+          "wall_seed": 2,
+          "agent_seat": 3,
+          "agent_seat_name": "north",
+          "dealer_seat": 0,
+          "outcome": "loss",
+          "win_type": "discard_win",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": true,
+          "agent_total_fans": null,
+          "agent_score_delta": -100,
+          "draw_tenpai": null,
+          "tenpai_by_seat": {
+            "0": null,
+            "1": null,
+            "2": null,
+            "3": null
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 209
+            },
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 211
+            },
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 213
+            }
+          ],
+          "winner_seats": [
+            2
+          ],
+          "winners": [
+            {
+              "seat": 2,
+              "total_fans": 1,
+              "fan_breakdown": [
+                {
+                  "name": "底台",
+                  "fans": 1
+                }
+              ]
+            }
+          ],
+          "loser_seat": 3,
+          "flow_reason": null,
+          "wall_count_at_end": 52,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 100,
+            "3": -100
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20100,
+            "3": 19900
+          },
+          "model_counters_delta": {
+            "model_decisions": 30,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "aggressive_3",
+          "wall_seed": 3,
+          "agent_seat": 0,
+          "agent_seat_name": "east",
+          "dealer_seat": 0,
+          "outcome": "loss",
+          "win_type": "discard_win",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": true,
+          "agent_total_fans": null,
+          "agent_score_delta": -100,
+          "draw_tenpai": null,
+          "tenpai_by_seat": {
+            "0": null,
+            "1": null,
+            "2": null,
+            "3": null
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 214
+            },
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 216
+            },
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 218
+            }
+          ],
+          "winner_seats": [
+            2
+          ],
+          "winners": [
+            {
+              "seat": 2,
+              "total_fans": 1,
+              "fan_breakdown": [
+                {
+                  "name": "底台",
+                  "fans": 1
+                }
+              ]
+            }
+          ],
+          "loser_seat": 0,
+          "flow_reason": null,
+          "wall_count_at_end": 25,
+          "score_delta": {
+            "0": -100,
+            "1": 0,
+            "2": 100,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 19900,
+            "1": 20000,
+            "2": 20100,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 59,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "aggressive_3",
+          "wall_seed": 3,
+          "agent_seat": 1,
+          "agent_seat_name": "south",
+          "dealer_seat": 0,
+          "outcome": "loss",
+          "win_type": "discard_win",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": true,
+          "agent_total_fans": null,
+          "agent_score_delta": -200,
+          "draw_tenpai": null,
+          "tenpai_by_seat": {
+            "0": null,
+            "1": null,
+            "2": null,
+            "3": null
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 215
+            },
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 217
+            },
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 215
+            }
+          ],
+          "winner_seats": [
+            0
+          ],
+          "winners": [
+            {
+              "seat": 0,
+              "total_fans": 2,
+              "fan_breakdown": [
+                {
+                  "name": "底台",
+                  "fans": 1
+                },
+                {
+                  "name": "莊家台",
+                  "fans": 1
+                }
+              ]
+            }
+          ],
+          "loser_seat": 1,
+          "flow_reason": null,
+          "wall_count_at_end": 48,
+          "score_delta": {
+            "0": 200,
+            "1": -200,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20200,
+            "1": 19800,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 34,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "aggressive_3",
+          "wall_seed": 3,
+          "agent_seat": 2,
+          "agent_seat_name": "west",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": false,
+          "tenpai_by_seat": {
+            "0": true,
+            "1": false,
+            "2": false,
+            "3": true
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 216
+            },
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 214
+            },
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 216
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 68,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "aggressive_3",
+          "wall_seed": 3,
+          "agent_seat": 3,
+          "agent_seat_name": "north",
+          "dealer_seat": 0,
+          "outcome": "loss",
+          "win_type": "discard_win",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": null,
+          "tenpai_by_seat": {
+            "0": null,
+            "1": null,
+            "2": null,
+            "3": null
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 213
+            },
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 215
+            },
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 217
+            }
+          ],
+          "winner_seats": [
+            0
+          ],
+          "winners": [
+            {
+              "seat": 0,
+              "total_fans": 2,
+              "fan_breakdown": [
+                {
+                  "name": "底台",
+                  "fans": 1
+                },
+                {
+                  "name": "莊家台",
+                  "fans": 1
+                }
+              ]
+            }
+          ],
+          "loser_seat": 1,
+          "flow_reason": null,
+          "wall_count_at_end": 44,
+          "score_delta": {
+            "0": 200,
+            "1": -200,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20200,
+            "1": 19800,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 38,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "aggressive_3",
+          "wall_seed": 4,
+          "agent_seat": 0,
+          "agent_seat_name": "east",
+          "dealer_seat": 0,
+          "outcome": "loss",
+          "win_type": "discard_win",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": null,
+          "tenpai_by_seat": {
+            "0": null,
+            "1": null,
+            "2": null,
+            "3": null
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 218
+            },
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 220
+            },
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 222
+            }
+          ],
+          "winner_seats": [
+            1
+          ],
+          "winners": [
+            {
+              "seat": 1,
+              "total_fans": 1,
+              "fan_breakdown": [
+                {
+                  "name": "底台",
+                  "fans": 1
+                }
+              ]
+            }
+          ],
+          "loser_seat": 3,
+          "flow_reason": null,
+          "wall_count_at_end": 33,
+          "score_delta": {
+            "0": 0,
+            "1": 100,
+            "2": 0,
+            "3": -100
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20100,
+            "2": 20000,
+            "3": 19900
+          },
+          "model_counters_delta": {
+            "model_decisions": 51,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "aggressive_3",
+          "wall_seed": 4,
+          "agent_seat": 1,
+          "agent_seat_name": "south",
+          "dealer_seat": 0,
+          "outcome": "loss",
+          "win_type": "discard_win",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": null,
+          "tenpai_by_seat": {
+            "0": null,
+            "1": null,
+            "2": null,
+            "3": null
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 219
+            },
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 221
+            },
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 219
+            }
+          ],
+          "winner_seats": [
+            3
+          ],
+          "winners": [
+            {
+              "seat": 3,
+              "total_fans": 1,
+              "fan_breakdown": [
+                {
+                  "name": "底台",
+                  "fans": 1
+                }
+              ]
+            }
+          ],
+          "loser_seat": 0,
+          "flow_reason": null,
+          "wall_count_at_end": 58,
+          "score_delta": {
+            "0": -100,
+            "1": 0,
+            "2": 0,
+            "3": 100
+          },
+          "final_scores": {
+            "0": 19900,
+            "1": 20000,
+            "2": 20000,
+            "3": 20100
+          },
+          "model_counters_delta": {
+            "model_decisions": 25,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "aggressive_3",
+          "wall_seed": 4,
+          "agent_seat": 2,
+          "agent_seat_name": "west",
+          "dealer_seat": 0,
+          "outcome": "loss",
+          "win_type": "self_draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": -300,
+          "draw_tenpai": null,
+          "tenpai_by_seat": {
+            "0": null,
+            "1": null,
+            "2": null,
+            "3": null
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 220
+            },
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 218
+            },
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 220
+            }
+          ],
+          "winner_seats": [
+            0
+          ],
+          "winners": [
+            {
+              "seat": 0,
+              "total_fans": 3,
+              "fan_breakdown": [
+                {
+                  "name": "底台",
+                  "fans": 1
+                },
+                {
+                  "name": "自摸",
+                  "fans": 1
+                },
+                {
+                  "name": "莊家台",
+                  "fans": 1
+                }
+              ]
+            }
+          ],
+          "loser_seat": null,
+          "flow_reason": null,
+          "wall_count_at_end": 45,
+          "score_delta": {
+            "0": 900,
+            "1": -300,
+            "2": -300,
+            "3": -300
+          },
+          "final_scores": {
+            "0": 20900,
+            "1": 19700,
+            "2": 19700,
+            "3": 19700
+          },
+          "model_counters_delta": {
+            "model_decisions": 38,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "aggressive_3",
+          "wall_seed": 4,
+          "agent_seat": 3,
+          "agent_seat_name": "north",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": false,
+          "tenpai_by_seat": {
+            "0": true,
+            "1": true,
+            "2": true,
+            "3": false
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 217
+            },
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 219
+            },
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "aggressive",
+              "seed": 221
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 67,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "menzen_defensive_3",
+      "description": "三家門清防守型",
+      "planned_games": 20,
+      "completed_games": 20,
+      "failed_games": 0,
+      "summary": {
+        "games": 20,
+        "wins": 1,
+        "self_draws": 1,
+        "deal_ins": 0,
+        "draws": 18,
+        "draw_tenpai": 1,
+        "draw_tenpai_rate": 0.05555555555555555,
+        "total_fans": 2,
+        "mean_fans_per_win": 2.0,
+        "mean_fans_per_game": 0.1,
+        "total_score_delta": 600,
+        "mean_score_delta": 30.0,
+        "illegal_actions": 0,
+        "agent_illegal_actions": 0,
+        "win_rate": 0.05,
+        "self_draw_rate": 0.05,
+        "deal_in_rate": 0.0
+      },
+      "model_counters": {
+        "model_decisions": 1102,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      },
+      "by_seat": {
+        "east": {
+          "games": 5,
+          "wins": 0,
+          "self_draws": 0,
+          "deal_ins": 0,
+          "draws": 5,
+          "draw_tenpai": 0,
+          "draw_tenpai_rate": 0.0,
+          "total_fans": 0,
+          "mean_fans_per_win": 0.0,
+          "mean_fans_per_game": 0.0,
+          "total_score_delta": 0,
+          "mean_score_delta": 0.0,
+          "illegal_actions": 0,
+          "agent_illegal_actions": 0,
+          "win_rate": 0.0,
+          "self_draw_rate": 0.0,
+          "deal_in_rate": 0.0
+        },
+        "south": {
+          "games": 5,
+          "wins": 0,
+          "self_draws": 0,
+          "deal_ins": 0,
+          "draws": 5,
+          "draw_tenpai": 1,
+          "draw_tenpai_rate": 0.2,
+          "total_fans": 0,
+          "mean_fans_per_win": 0.0,
+          "mean_fans_per_game": 0.0,
+          "total_score_delta": 0,
+          "mean_score_delta": 0.0,
+          "illegal_actions": 0,
+          "agent_illegal_actions": 0,
+          "win_rate": 0.0,
+          "self_draw_rate": 0.0,
+          "deal_in_rate": 0.0
+        },
+        "west": {
+          "games": 5,
+          "wins": 1,
+          "self_draws": 1,
+          "deal_ins": 0,
+          "draws": 3,
+          "draw_tenpai": 0,
+          "draw_tenpai_rate": 0.0,
+          "total_fans": 2,
+          "mean_fans_per_win": 2.0,
+          "mean_fans_per_game": 0.4,
+          "total_score_delta": 600,
+          "mean_score_delta": 120.0,
+          "illegal_actions": 0,
+          "agent_illegal_actions": 0,
+          "win_rate": 0.2,
+          "self_draw_rate": 0.2,
+          "deal_in_rate": 0.0
+        },
+        "north": {
+          "games": 5,
+          "wins": 0,
+          "self_draws": 0,
+          "deal_ins": 0,
+          "draws": 5,
+          "draw_tenpai": 0,
+          "draw_tenpai_rate": 0.0,
+          "total_fans": 0,
+          "mean_fans_per_win": 0.0,
+          "mean_fans_per_game": 0.0,
+          "total_score_delta": 0,
+          "mean_score_delta": 0.0,
+          "illegal_actions": 0,
+          "agent_illegal_actions": 0,
+          "win_rate": 0.0,
+          "self_draw_rate": 0.0,
+          "deal_in_rate": 0.0
+        }
+      },
+      "games": [
+        {
+          "agent": "bc_v2",
+          "lineup": "menzen_defensive_3",
+          "wall_seed": 0,
+          "agent_seat": 0,
+          "agent_seat_name": "east",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": false,
+          "tenpai_by_seat": {
+            "0": false,
+            "1": true,
+            "2": false,
+            "3": false
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 302
+            },
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 304
+            },
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 306
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 55,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "menzen_defensive_3",
+          "wall_seed": 0,
+          "agent_seat": 1,
+          "agent_seat_name": "south",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": true,
+          "tenpai_by_seat": {
+            "0": false,
+            "1": true,
+            "2": false,
+            "3": false
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 303
+            },
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 305
+            },
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 303
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 55,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "menzen_defensive_3",
+          "wall_seed": 0,
+          "agent_seat": 2,
+          "agent_seat_name": "west",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": false,
+          "tenpai_by_seat": {
+            "0": false,
+            "1": false,
+            "2": false,
+            "3": false
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 304
+            },
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 302
+            },
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 304
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 56,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "menzen_defensive_3",
+          "wall_seed": 0,
+          "agent_seat": 3,
+          "agent_seat_name": "north",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": false,
+          "tenpai_by_seat": {
+            "0": false,
+            "1": false,
+            "2": false,
+            "3": false
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 301
+            },
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 303
+            },
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 305
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 56,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "menzen_defensive_3",
+          "wall_seed": 1,
+          "agent_seat": 0,
+          "agent_seat_name": "east",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": false,
+          "tenpai_by_seat": {
+            "0": false,
+            "1": false,
+            "2": false,
+            "3": false
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 306
+            },
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 308
+            },
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 310
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 57,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "menzen_defensive_3",
+          "wall_seed": 1,
+          "agent_seat": 1,
+          "agent_seat_name": "south",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": false,
+          "tenpai_by_seat": {
+            "0": false,
+            "1": false,
+            "2": false,
+            "3": false
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 307
+            },
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 309
+            },
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 307
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 57,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "menzen_defensive_3",
+          "wall_seed": 1,
+          "agent_seat": 2,
+          "agent_seat_name": "west",
+          "dealer_seat": 0,
+          "outcome": "loss",
+          "win_type": "discard_win",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": null,
+          "tenpai_by_seat": {
+            "0": null,
+            "1": null,
+            "2": null,
+            "3": null
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 308
+            },
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 306
+            },
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 308
+            }
+          ],
+          "winner_seats": [
+            0
+          ],
+          "winners": [
+            {
+              "seat": 0,
+              "total_fans": 3,
+              "fan_breakdown": [
+                {
+                  "name": "底台",
+                  "fans": 1
+                },
+                {
+                  "name": "莊家台",
+                  "fans": 1
+                },
+                {
+                  "name": "門清",
+                  "fans": 1
+                }
+              ]
+            }
+          ],
+          "loser_seat": 3,
+          "flow_reason": null,
+          "wall_count_at_end": 43,
+          "score_delta": {
+            "0": 300,
+            "1": 0,
+            "2": 0,
+            "3": -300
+          },
+          "final_scores": {
+            "0": 20300,
+            "1": 20000,
+            "2": 20000,
+            "3": 19700
+          },
+          "model_counters_delta": {
+            "model_decisions": 32,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "menzen_defensive_3",
+          "wall_seed": 1,
+          "agent_seat": 3,
+          "agent_seat_name": "north",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": false,
+          "tenpai_by_seat": {
+            "0": false,
+            "1": false,
+            "2": false,
+            "3": false
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 305
+            },
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 307
+            },
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 309
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 56,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "menzen_defensive_3",
+          "wall_seed": 2,
+          "agent_seat": 0,
+          "agent_seat_name": "east",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": false,
+          "tenpai_by_seat": {
+            "0": false,
+            "1": false,
+            "2": false,
+            "3": false
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 310
+            },
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 312
+            },
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 314
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 56,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "menzen_defensive_3",
+          "wall_seed": 2,
+          "agent_seat": 1,
+          "agent_seat_name": "south",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": false,
+          "tenpai_by_seat": {
+            "0": false,
+            "1": false,
+            "2": false,
+            "3": false
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 311
+            },
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 313
+            },
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 311
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 58,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "menzen_defensive_3",
+          "wall_seed": 2,
+          "agent_seat": 2,
+          "agent_seat_name": "west",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": false,
+          "tenpai_by_seat": {
+            "0": false,
+            "1": false,
+            "2": false,
+            "3": false
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 312
+            },
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 310
+            },
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 312
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 56,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "menzen_defensive_3",
+          "wall_seed": 2,
+          "agent_seat": 3,
+          "agent_seat_name": "north",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": false,
+          "tenpai_by_seat": {
+            "0": false,
+            "1": false,
+            "2": false,
+            "3": false
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 309
+            },
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 311
+            },
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 313
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 56,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "menzen_defensive_3",
+          "wall_seed": 3,
+          "agent_seat": 0,
+          "agent_seat_name": "east",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": false,
+          "tenpai_by_seat": {
+            "0": false,
+            "1": false,
+            "2": false,
+            "3": false
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 314
+            },
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 316
+            },
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 318
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 57,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "menzen_defensive_3",
+          "wall_seed": 3,
+          "agent_seat": 1,
+          "agent_seat_name": "south",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": false,
+          "tenpai_by_seat": {
+            "0": false,
+            "1": false,
+            "2": false,
+            "3": false
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 315
+            },
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 317
+            },
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 315
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 59,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "menzen_defensive_3",
+          "wall_seed": 3,
+          "agent_seat": 2,
+          "agent_seat_name": "west",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": false,
+          "tenpai_by_seat": {
+            "0": false,
+            "1": false,
+            "2": false,
+            "3": false
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 316
+            },
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 314
+            },
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 316
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 57,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "menzen_defensive_3",
+          "wall_seed": 3,
+          "agent_seat": 3,
+          "agent_seat_name": "north",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": false,
+          "tenpai_by_seat": {
+            "0": false,
+            "1": false,
+            "2": false,
+            "3": false
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 313
+            },
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 315
+            },
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 317
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 57,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "menzen_defensive_3",
+          "wall_seed": 4,
+          "agent_seat": 0,
+          "agent_seat_name": "east",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": false,
+          "tenpai_by_seat": {
+            "0": false,
+            "1": false,
+            "2": false,
+            "3": false
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 318
+            },
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 320
+            },
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 322
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 57,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "menzen_defensive_3",
+          "wall_seed": 4,
+          "agent_seat": 1,
+          "agent_seat_name": "south",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": false,
+          "tenpai_by_seat": {
+            "0": false,
+            "1": false,
+            "2": false,
+            "3": false
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 319
+            },
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 321
+            },
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 319
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 59,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "menzen_defensive_3",
+          "wall_seed": 4,
+          "agent_seat": 2,
+          "agent_seat_name": "west",
+          "dealer_seat": 0,
+          "outcome": "win",
+          "win_type": "self_draw",
+          "agent_won": true,
+          "agent_self_draw": true,
+          "agent_deal_in": false,
+          "agent_total_fans": 2,
+          "agent_score_delta": 600,
+          "draw_tenpai": null,
+          "tenpai_by_seat": {
+            "0": null,
+            "1": null,
+            "2": null,
+            "3": null
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 3,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 320
+            },
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 318
+            },
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 320
+            }
+          ],
+          "winner_seats": [
+            2
+          ],
+          "winners": [
+            {
+              "seat": 2,
+              "total_fans": 2,
+              "fan_breakdown": [
+                {
+                  "name": "底台",
+                  "fans": 1
+                },
+                {
+                  "name": "自摸",
+                  "fans": 1
+                }
+              ]
+            }
+          ],
+          "loser_seat": null,
+          "flow_reason": null,
+          "wall_count_at_end": 28,
+          "score_delta": {
+            "0": -200,
+            "1": -200,
+            "2": 600,
+            "3": -200
+          },
+          "final_scores": {
+            "0": 19800,
+            "1": 19800,
+            "2": 20600,
+            "3": 19800
+          },
+          "model_counters_delta": {
+            "model_decisions": 48,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        },
+        {
+          "agent": "bc_v2",
+          "lineup": "menzen_defensive_3",
+          "wall_seed": 4,
+          "agent_seat": 3,
+          "agent_seat_name": "north",
+          "dealer_seat": 0,
+          "outcome": "draw",
+          "win_type": "draw",
+          "agent_won": false,
+          "agent_self_draw": false,
+          "agent_deal_in": false,
+          "agent_total_fans": null,
+          "agent_score_delta": 0,
+          "draw_tenpai": false,
+          "tenpai_by_seat": {
+            "0": false,
+            "1": false,
+            "2": false,
+            "3": false
+          },
+          "illegal_action_count": 0,
+          "agent_illegal_action_count": 0,
+          "illegal_actions": [],
+          "opponents": [
+            {
+              "seat": 0,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 317
+            },
+            {
+              "seat": 1,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 319
+            },
+            {
+              "seat": 2,
+              "policy": "weighted",
+              "style": "menzen_defensive",
+              "seed": 321
+            }
+          ],
+          "winner_seats": [],
+          "winners": [],
+          "loser_seat": null,
+          "flow_reason": "reserved_wall_exhausted",
+          "wall_count_at_end": 16,
+          "score_delta": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0
+          },
+          "final_scores": {
+            "0": 20000,
+            "1": 20000,
+            "2": 20000,
+            "3": 20000
+          },
+          "model_counters_delta": {
+            "model_decisions": 58,
+            "fallback_decisions": 0,
+            "timeouts": 0
+          }
+        }
+      ]
+    }
+  ],
+  "games": [
+    {
+      "agent": "bc_v2",
+      "lineup": "aggressive_3",
+      "wall_seed": 0,
+      "agent_seat": 0,
+      "agent_seat_name": "east",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": false,
+      "tenpai_by_seat": {
+        "0": false,
+        "1": true,
+        "2": false,
+        "3": true
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 202
+        },
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 204
+        },
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 206
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 60,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "aggressive_3",
+      "wall_seed": 0,
+      "agent_seat": 1,
+      "agent_seat_name": "south",
+      "dealer_seat": 0,
+      "outcome": "loss",
+      "win_type": "discard_win",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": null,
+      "tenpai_by_seat": {
+        "0": null,
+        "1": null,
+        "2": null,
+        "3": null
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 203
+        },
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 205
+        },
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 203
+        }
+      ],
+      "winner_seats": [
+        3
+      ],
+      "winners": [
+        {
+          "seat": 3,
+          "total_fans": 1,
+          "fan_breakdown": [
+            {
+              "name": "底台",
+              "fans": 1
+            }
+          ]
+        }
+      ],
+      "loser_seat": 0,
+      "flow_reason": null,
+      "wall_count_at_end": 23,
+      "score_delta": {
+        "0": -100,
+        "1": 0,
+        "2": 0,
+        "3": 100
+      },
+      "final_scores": {
+        "0": 19900,
+        "1": 20000,
+        "2": 20000,
+        "3": 20100
+      },
+      "model_counters_delta": {
+        "model_decisions": 54,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "aggressive_3",
+      "wall_seed": 0,
+      "agent_seat": 2,
+      "agent_seat_name": "west",
+      "dealer_seat": 0,
+      "outcome": "loss",
+      "win_type": "discard_win",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": null,
+      "tenpai_by_seat": {
+        "0": null,
+        "1": null,
+        "2": null,
+        "3": null
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 204
+        },
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 202
+        },
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 204
+        }
+      ],
+      "winner_seats": [
+        1
+      ],
+      "winners": [
+        {
+          "seat": 1,
+          "total_fans": 1,
+          "fan_breakdown": [
+            {
+              "name": "底台",
+              "fans": 1
+            }
+          ]
+        }
+      ],
+      "loser_seat": 3,
+      "flow_reason": null,
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 100,
+        "2": 0,
+        "3": -100
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20100,
+        "2": 20000,
+        "3": 19900
+      },
+      "model_counters_delta": {
+        "model_decisions": 66,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "aggressive_3",
+      "wall_seed": 0,
+      "agent_seat": 3,
+      "agent_seat_name": "north",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": false,
+      "tenpai_by_seat": {
+        "0": true,
+        "1": true,
+        "2": true,
+        "3": false
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 201
+        },
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 203
+        },
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 205
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 69,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "aggressive_3",
+      "wall_seed": 1,
+      "agent_seat": 0,
+      "agent_seat_name": "east",
+      "dealer_seat": 0,
+      "outcome": "loss",
+      "win_type": "discard_win",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": true,
+      "agent_total_fans": null,
+      "agent_score_delta": -100,
+      "draw_tenpai": null,
+      "tenpai_by_seat": {
+        "0": null,
+        "1": null,
+        "2": null,
+        "3": null
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 206
+        },
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 208
+        },
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 210
+        }
+      ],
+      "winner_seats": [
+        3
+      ],
+      "winners": [
+        {
+          "seat": 3,
+          "total_fans": 1,
+          "fan_breakdown": [
+            {
+              "name": "底台",
+              "fans": 1
+            }
+          ]
+        }
+      ],
+      "loser_seat": 0,
+      "flow_reason": null,
+      "wall_count_at_end": 39,
+      "score_delta": {
+        "0": -100,
+        "1": 0,
+        "2": 0,
+        "3": 100
+      },
+      "final_scores": {
+        "0": 19900,
+        "1": 20000,
+        "2": 20000,
+        "3": 20100
+      },
+      "model_counters_delta": {
+        "model_decisions": 44,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "aggressive_3",
+      "wall_seed": 1,
+      "agent_seat": 1,
+      "agent_seat_name": "south",
+      "dealer_seat": 0,
+      "outcome": "loss",
+      "win_type": "discard_win",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": null,
+      "tenpai_by_seat": {
+        "0": null,
+        "1": null,
+        "2": null,
+        "3": null
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 207
+        },
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 209
+        },
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 207
+        }
+      ],
+      "winner_seats": [
+        2
+      ],
+      "winners": [
+        {
+          "seat": 2,
+          "total_fans": 1,
+          "fan_breakdown": [
+            {
+              "name": "底台",
+              "fans": 1
+            }
+          ]
+        }
+      ],
+      "loser_seat": 0,
+      "flow_reason": null,
+      "wall_count_at_end": 45,
+      "score_delta": {
+        "0": -100,
+        "1": 0,
+        "2": 100,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 19900,
+        "1": 20000,
+        "2": 20100,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 41,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "aggressive_3",
+      "wall_seed": 1,
+      "agent_seat": 2,
+      "agent_seat_name": "west",
+      "dealer_seat": 0,
+      "outcome": "loss",
+      "win_type": "discard_win",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": true,
+      "agent_total_fans": null,
+      "agent_score_delta": -200,
+      "draw_tenpai": null,
+      "tenpai_by_seat": {
+        "0": null,
+        "1": null,
+        "2": null,
+        "3": null
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 208
+        },
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 206
+        },
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 208
+        }
+      ],
+      "winner_seats": [
+        0
+      ],
+      "winners": [
+        {
+          "seat": 0,
+          "total_fans": 2,
+          "fan_breakdown": [
+            {
+              "name": "底台",
+              "fans": 1
+            },
+            {
+              "name": "莊家台",
+              "fans": 1
+            }
+          ]
+        }
+      ],
+      "loser_seat": 2,
+      "flow_reason": null,
+      "wall_count_at_end": 57,
+      "score_delta": {
+        "0": 200,
+        "1": 0,
+        "2": -200,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20200,
+        "1": 20000,
+        "2": 19800,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 27,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "aggressive_3",
+      "wall_seed": 1,
+      "agent_seat": 3,
+      "agent_seat_name": "north",
+      "dealer_seat": 0,
+      "outcome": "loss",
+      "win_type": "discard_win",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": null,
+      "tenpai_by_seat": {
+        "0": null,
+        "1": null,
+        "2": null,
+        "3": null
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 205
+        },
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 207
+        },
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 209
+        }
+      ],
+      "winner_seats": [
+        0
+      ],
+      "winners": [
+        {
+          "seat": 0,
+          "total_fans": 2,
+          "fan_breakdown": [
+            {
+              "name": "底台",
+              "fans": 1
+            },
+            {
+              "name": "莊家台",
+              "fans": 1
+            }
+          ]
+        }
+      ],
+      "loser_seat": 2,
+      "flow_reason": null,
+      "wall_count_at_end": 48,
+      "score_delta": {
+        "0": 200,
+        "1": 0,
+        "2": -200,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20200,
+        "1": 20000,
+        "2": 19800,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 34,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "aggressive_3",
+      "wall_seed": 2,
+      "agent_seat": 0,
+      "agent_seat_name": "east",
+      "dealer_seat": 0,
+      "outcome": "loss",
+      "win_type": "discard_win",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": null,
+      "tenpai_by_seat": {
+        "0": null,
+        "1": null,
+        "2": null,
+        "3": null
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 210
+        },
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 212
+        },
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 214
+        }
+      ],
+      "winner_seats": [
+        2
+      ],
+      "winners": [
+        {
+          "seat": 2,
+          "total_fans": 1,
+          "fan_breakdown": [
+            {
+              "name": "底台",
+              "fans": 1
+            }
+          ]
+        }
+      ],
+      "loser_seat": 1,
+      "flow_reason": null,
+      "wall_count_at_end": 50,
+      "score_delta": {
+        "0": 0,
+        "1": -100,
+        "2": 100,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 19900,
+        "2": 20100,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 32,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "aggressive_3",
+      "wall_seed": 2,
+      "agent_seat": 1,
+      "agent_seat_name": "south",
+      "dealer_seat": 0,
+      "outcome": "loss",
+      "win_type": "discard_win",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": null,
+      "tenpai_by_seat": {
+        "0": null,
+        "1": null,
+        "2": null,
+        "3": null
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 211
+        },
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 213
+        },
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 211
+        }
+      ],
+      "winner_seats": [
+        3
+      ],
+      "winners": [
+        {
+          "seat": 3,
+          "total_fans": 1,
+          "fan_breakdown": [
+            {
+              "name": "底台",
+              "fans": 1
+            }
+          ]
+        }
+      ],
+      "loser_seat": 0,
+      "flow_reason": null,
+      "wall_count_at_end": 26,
+      "score_delta": {
+        "0": -100,
+        "1": 0,
+        "2": 0,
+        "3": 100
+      },
+      "final_scores": {
+        "0": 19900,
+        "1": 20000,
+        "2": 20000,
+        "3": 20100
+      },
+      "model_counters_delta": {
+        "model_decisions": 57,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "aggressive_3",
+      "wall_seed": 2,
+      "agent_seat": 2,
+      "agent_seat_name": "west",
+      "dealer_seat": 0,
+      "outcome": "loss",
+      "win_type": "discard_win",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": null,
+      "tenpai_by_seat": {
+        "0": null,
+        "1": null,
+        "2": null,
+        "3": null
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 212
+        },
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 210
+        },
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 212
+        }
+      ],
+      "winner_seats": [
+        3
+      ],
+      "winners": [
+        {
+          "seat": 3,
+          "total_fans": 1,
+          "fan_breakdown": [
+            {
+              "name": "底台",
+              "fans": 1
+            }
+          ]
+        }
+      ],
+      "loser_seat": 1,
+      "flow_reason": null,
+      "wall_count_at_end": 21,
+      "score_delta": {
+        "0": 0,
+        "1": -100,
+        "2": 0,
+        "3": 100
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 19900,
+        "2": 20000,
+        "3": 20100
+      },
+      "model_counters_delta": {
+        "model_decisions": 61,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "aggressive_3",
+      "wall_seed": 2,
+      "agent_seat": 3,
+      "agent_seat_name": "north",
+      "dealer_seat": 0,
+      "outcome": "loss",
+      "win_type": "discard_win",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": true,
+      "agent_total_fans": null,
+      "agent_score_delta": -100,
+      "draw_tenpai": null,
+      "tenpai_by_seat": {
+        "0": null,
+        "1": null,
+        "2": null,
+        "3": null
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 209
+        },
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 211
+        },
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 213
+        }
+      ],
+      "winner_seats": [
+        2
+      ],
+      "winners": [
+        {
+          "seat": 2,
+          "total_fans": 1,
+          "fan_breakdown": [
+            {
+              "name": "底台",
+              "fans": 1
+            }
+          ]
+        }
+      ],
+      "loser_seat": 3,
+      "flow_reason": null,
+      "wall_count_at_end": 52,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 100,
+        "3": -100
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20100,
+        "3": 19900
+      },
+      "model_counters_delta": {
+        "model_decisions": 30,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "aggressive_3",
+      "wall_seed": 3,
+      "agent_seat": 0,
+      "agent_seat_name": "east",
+      "dealer_seat": 0,
+      "outcome": "loss",
+      "win_type": "discard_win",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": true,
+      "agent_total_fans": null,
+      "agent_score_delta": -100,
+      "draw_tenpai": null,
+      "tenpai_by_seat": {
+        "0": null,
+        "1": null,
+        "2": null,
+        "3": null
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 214
+        },
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 216
+        },
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 218
+        }
+      ],
+      "winner_seats": [
+        2
+      ],
+      "winners": [
+        {
+          "seat": 2,
+          "total_fans": 1,
+          "fan_breakdown": [
+            {
+              "name": "底台",
+              "fans": 1
+            }
+          ]
+        }
+      ],
+      "loser_seat": 0,
+      "flow_reason": null,
+      "wall_count_at_end": 25,
+      "score_delta": {
+        "0": -100,
+        "1": 0,
+        "2": 100,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 19900,
+        "1": 20000,
+        "2": 20100,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 59,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "aggressive_3",
+      "wall_seed": 3,
+      "agent_seat": 1,
+      "agent_seat_name": "south",
+      "dealer_seat": 0,
+      "outcome": "loss",
+      "win_type": "discard_win",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": true,
+      "agent_total_fans": null,
+      "agent_score_delta": -200,
+      "draw_tenpai": null,
+      "tenpai_by_seat": {
+        "0": null,
+        "1": null,
+        "2": null,
+        "3": null
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 215
+        },
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 217
+        },
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 215
+        }
+      ],
+      "winner_seats": [
+        0
+      ],
+      "winners": [
+        {
+          "seat": 0,
+          "total_fans": 2,
+          "fan_breakdown": [
+            {
+              "name": "底台",
+              "fans": 1
+            },
+            {
+              "name": "莊家台",
+              "fans": 1
+            }
+          ]
+        }
+      ],
+      "loser_seat": 1,
+      "flow_reason": null,
+      "wall_count_at_end": 48,
+      "score_delta": {
+        "0": 200,
+        "1": -200,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20200,
+        "1": 19800,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 34,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "aggressive_3",
+      "wall_seed": 3,
+      "agent_seat": 2,
+      "agent_seat_name": "west",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": false,
+      "tenpai_by_seat": {
+        "0": true,
+        "1": false,
+        "2": false,
+        "3": true
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 216
+        },
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 214
+        },
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 216
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 68,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "aggressive_3",
+      "wall_seed": 3,
+      "agent_seat": 3,
+      "agent_seat_name": "north",
+      "dealer_seat": 0,
+      "outcome": "loss",
+      "win_type": "discard_win",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": null,
+      "tenpai_by_seat": {
+        "0": null,
+        "1": null,
+        "2": null,
+        "3": null
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 213
+        },
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 215
+        },
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 217
+        }
+      ],
+      "winner_seats": [
+        0
+      ],
+      "winners": [
+        {
+          "seat": 0,
+          "total_fans": 2,
+          "fan_breakdown": [
+            {
+              "name": "底台",
+              "fans": 1
+            },
+            {
+              "name": "莊家台",
+              "fans": 1
+            }
+          ]
+        }
+      ],
+      "loser_seat": 1,
+      "flow_reason": null,
+      "wall_count_at_end": 44,
+      "score_delta": {
+        "0": 200,
+        "1": -200,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20200,
+        "1": 19800,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 38,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "aggressive_3",
+      "wall_seed": 4,
+      "agent_seat": 0,
+      "agent_seat_name": "east",
+      "dealer_seat": 0,
+      "outcome": "loss",
+      "win_type": "discard_win",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": null,
+      "tenpai_by_seat": {
+        "0": null,
+        "1": null,
+        "2": null,
+        "3": null
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 218
+        },
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 220
+        },
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 222
+        }
+      ],
+      "winner_seats": [
+        1
+      ],
+      "winners": [
+        {
+          "seat": 1,
+          "total_fans": 1,
+          "fan_breakdown": [
+            {
+              "name": "底台",
+              "fans": 1
+            }
+          ]
+        }
+      ],
+      "loser_seat": 3,
+      "flow_reason": null,
+      "wall_count_at_end": 33,
+      "score_delta": {
+        "0": 0,
+        "1": 100,
+        "2": 0,
+        "3": -100
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20100,
+        "2": 20000,
+        "3": 19900
+      },
+      "model_counters_delta": {
+        "model_decisions": 51,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "aggressive_3",
+      "wall_seed": 4,
+      "agent_seat": 1,
+      "agent_seat_name": "south",
+      "dealer_seat": 0,
+      "outcome": "loss",
+      "win_type": "discard_win",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": null,
+      "tenpai_by_seat": {
+        "0": null,
+        "1": null,
+        "2": null,
+        "3": null
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 219
+        },
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 221
+        },
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 219
+        }
+      ],
+      "winner_seats": [
+        3
+      ],
+      "winners": [
+        {
+          "seat": 3,
+          "total_fans": 1,
+          "fan_breakdown": [
+            {
+              "name": "底台",
+              "fans": 1
+            }
+          ]
+        }
+      ],
+      "loser_seat": 0,
+      "flow_reason": null,
+      "wall_count_at_end": 58,
+      "score_delta": {
+        "0": -100,
+        "1": 0,
+        "2": 0,
+        "3": 100
+      },
+      "final_scores": {
+        "0": 19900,
+        "1": 20000,
+        "2": 20000,
+        "3": 20100
+      },
+      "model_counters_delta": {
+        "model_decisions": 25,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "aggressive_3",
+      "wall_seed": 4,
+      "agent_seat": 2,
+      "agent_seat_name": "west",
+      "dealer_seat": 0,
+      "outcome": "loss",
+      "win_type": "self_draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": -300,
+      "draw_tenpai": null,
+      "tenpai_by_seat": {
+        "0": null,
+        "1": null,
+        "2": null,
+        "3": null
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 220
+        },
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 218
+        },
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 220
+        }
+      ],
+      "winner_seats": [
+        0
+      ],
+      "winners": [
+        {
+          "seat": 0,
+          "total_fans": 3,
+          "fan_breakdown": [
+            {
+              "name": "底台",
+              "fans": 1
+            },
+            {
+              "name": "自摸",
+              "fans": 1
+            },
+            {
+              "name": "莊家台",
+              "fans": 1
+            }
+          ]
+        }
+      ],
+      "loser_seat": null,
+      "flow_reason": null,
+      "wall_count_at_end": 45,
+      "score_delta": {
+        "0": 900,
+        "1": -300,
+        "2": -300,
+        "3": -300
+      },
+      "final_scores": {
+        "0": 20900,
+        "1": 19700,
+        "2": 19700,
+        "3": 19700
+      },
+      "model_counters_delta": {
+        "model_decisions": 38,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "aggressive_3",
+      "wall_seed": 4,
+      "agent_seat": 3,
+      "agent_seat_name": "north",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": false,
+      "tenpai_by_seat": {
+        "0": true,
+        "1": true,
+        "2": true,
+        "3": false
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 217
+        },
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 219
+        },
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "aggressive",
+          "seed": 221
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 67,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "menzen_defensive_3",
+      "wall_seed": 0,
+      "agent_seat": 0,
+      "agent_seat_name": "east",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": false,
+      "tenpai_by_seat": {
+        "0": false,
+        "1": true,
+        "2": false,
+        "3": false
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 302
+        },
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 304
+        },
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 306
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 55,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "menzen_defensive_3",
+      "wall_seed": 0,
+      "agent_seat": 1,
+      "agent_seat_name": "south",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": true,
+      "tenpai_by_seat": {
+        "0": false,
+        "1": true,
+        "2": false,
+        "3": false
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 303
+        },
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 305
+        },
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 303
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 55,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "menzen_defensive_3",
+      "wall_seed": 0,
+      "agent_seat": 2,
+      "agent_seat_name": "west",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": false,
+      "tenpai_by_seat": {
+        "0": false,
+        "1": false,
+        "2": false,
+        "3": false
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 304
+        },
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 302
+        },
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 304
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 56,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "menzen_defensive_3",
+      "wall_seed": 0,
+      "agent_seat": 3,
+      "agent_seat_name": "north",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": false,
+      "tenpai_by_seat": {
+        "0": false,
+        "1": false,
+        "2": false,
+        "3": false
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 301
+        },
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 303
+        },
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 305
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 56,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "menzen_defensive_3",
+      "wall_seed": 1,
+      "agent_seat": 0,
+      "agent_seat_name": "east",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": false,
+      "tenpai_by_seat": {
+        "0": false,
+        "1": false,
+        "2": false,
+        "3": false
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 306
+        },
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 308
+        },
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 310
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 57,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "menzen_defensive_3",
+      "wall_seed": 1,
+      "agent_seat": 1,
+      "agent_seat_name": "south",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": false,
+      "tenpai_by_seat": {
+        "0": false,
+        "1": false,
+        "2": false,
+        "3": false
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 307
+        },
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 309
+        },
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 307
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 57,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "menzen_defensive_3",
+      "wall_seed": 1,
+      "agent_seat": 2,
+      "agent_seat_name": "west",
+      "dealer_seat": 0,
+      "outcome": "loss",
+      "win_type": "discard_win",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": null,
+      "tenpai_by_seat": {
+        "0": null,
+        "1": null,
+        "2": null,
+        "3": null
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 308
+        },
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 306
+        },
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 308
+        }
+      ],
+      "winner_seats": [
+        0
+      ],
+      "winners": [
+        {
+          "seat": 0,
+          "total_fans": 3,
+          "fan_breakdown": [
+            {
+              "name": "底台",
+              "fans": 1
+            },
+            {
+              "name": "莊家台",
+              "fans": 1
+            },
+            {
+              "name": "門清",
+              "fans": 1
+            }
+          ]
+        }
+      ],
+      "loser_seat": 3,
+      "flow_reason": null,
+      "wall_count_at_end": 43,
+      "score_delta": {
+        "0": 300,
+        "1": 0,
+        "2": 0,
+        "3": -300
+      },
+      "final_scores": {
+        "0": 20300,
+        "1": 20000,
+        "2": 20000,
+        "3": 19700
+      },
+      "model_counters_delta": {
+        "model_decisions": 32,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "menzen_defensive_3",
+      "wall_seed": 1,
+      "agent_seat": 3,
+      "agent_seat_name": "north",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": false,
+      "tenpai_by_seat": {
+        "0": false,
+        "1": false,
+        "2": false,
+        "3": false
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 305
+        },
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 307
+        },
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 309
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 56,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "menzen_defensive_3",
+      "wall_seed": 2,
+      "agent_seat": 0,
+      "agent_seat_name": "east",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": false,
+      "tenpai_by_seat": {
+        "0": false,
+        "1": false,
+        "2": false,
+        "3": false
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 310
+        },
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 312
+        },
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 314
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 56,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "menzen_defensive_3",
+      "wall_seed": 2,
+      "agent_seat": 1,
+      "agent_seat_name": "south",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": false,
+      "tenpai_by_seat": {
+        "0": false,
+        "1": false,
+        "2": false,
+        "3": false
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 311
+        },
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 313
+        },
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 311
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 58,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "menzen_defensive_3",
+      "wall_seed": 2,
+      "agent_seat": 2,
+      "agent_seat_name": "west",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": false,
+      "tenpai_by_seat": {
+        "0": false,
+        "1": false,
+        "2": false,
+        "3": false
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 312
+        },
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 310
+        },
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 312
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 56,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "menzen_defensive_3",
+      "wall_seed": 2,
+      "agent_seat": 3,
+      "agent_seat_name": "north",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": false,
+      "tenpai_by_seat": {
+        "0": false,
+        "1": false,
+        "2": false,
+        "3": false
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 309
+        },
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 311
+        },
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 313
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 56,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "menzen_defensive_3",
+      "wall_seed": 3,
+      "agent_seat": 0,
+      "agent_seat_name": "east",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": false,
+      "tenpai_by_seat": {
+        "0": false,
+        "1": false,
+        "2": false,
+        "3": false
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 314
+        },
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 316
+        },
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 318
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 57,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "menzen_defensive_3",
+      "wall_seed": 3,
+      "agent_seat": 1,
+      "agent_seat_name": "south",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": false,
+      "tenpai_by_seat": {
+        "0": false,
+        "1": false,
+        "2": false,
+        "3": false
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 315
+        },
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 317
+        },
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 315
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 59,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "menzen_defensive_3",
+      "wall_seed": 3,
+      "agent_seat": 2,
+      "agent_seat_name": "west",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": false,
+      "tenpai_by_seat": {
+        "0": false,
+        "1": false,
+        "2": false,
+        "3": false
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 316
+        },
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 314
+        },
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 316
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 57,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "menzen_defensive_3",
+      "wall_seed": 3,
+      "agent_seat": 3,
+      "agent_seat_name": "north",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": false,
+      "tenpai_by_seat": {
+        "0": false,
+        "1": false,
+        "2": false,
+        "3": false
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 313
+        },
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 315
+        },
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 317
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 57,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "menzen_defensive_3",
+      "wall_seed": 4,
+      "agent_seat": 0,
+      "agent_seat_name": "east",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": false,
+      "tenpai_by_seat": {
+        "0": false,
+        "1": false,
+        "2": false,
+        "3": false
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 318
+        },
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 320
+        },
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 322
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 57,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "menzen_defensive_3",
+      "wall_seed": 4,
+      "agent_seat": 1,
+      "agent_seat_name": "south",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": false,
+      "tenpai_by_seat": {
+        "0": false,
+        "1": false,
+        "2": false,
+        "3": false
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 319
+        },
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 321
+        },
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 319
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 59,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "menzen_defensive_3",
+      "wall_seed": 4,
+      "agent_seat": 2,
+      "agent_seat_name": "west",
+      "dealer_seat": 0,
+      "outcome": "win",
+      "win_type": "self_draw",
+      "agent_won": true,
+      "agent_self_draw": true,
+      "agent_deal_in": false,
+      "agent_total_fans": 2,
+      "agent_score_delta": 600,
+      "draw_tenpai": null,
+      "tenpai_by_seat": {
+        "0": null,
+        "1": null,
+        "2": null,
+        "3": null
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 3,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 320
+        },
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 318
+        },
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 320
+        }
+      ],
+      "winner_seats": [
+        2
+      ],
+      "winners": [
+        {
+          "seat": 2,
+          "total_fans": 2,
+          "fan_breakdown": [
+            {
+              "name": "底台",
+              "fans": 1
+            },
+            {
+              "name": "自摸",
+              "fans": 1
+            }
+          ]
+        }
+      ],
+      "loser_seat": null,
+      "flow_reason": null,
+      "wall_count_at_end": 28,
+      "score_delta": {
+        "0": -200,
+        "1": -200,
+        "2": 600,
+        "3": -200
+      },
+      "final_scores": {
+        "0": 19800,
+        "1": 19800,
+        "2": 20600,
+        "3": 19800
+      },
+      "model_counters_delta": {
+        "model_decisions": 48,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    },
+    {
+      "agent": "bc_v2",
+      "lineup": "menzen_defensive_3",
+      "wall_seed": 4,
+      "agent_seat": 3,
+      "agent_seat_name": "north",
+      "dealer_seat": 0,
+      "outcome": "draw",
+      "win_type": "draw",
+      "agent_won": false,
+      "agent_self_draw": false,
+      "agent_deal_in": false,
+      "agent_total_fans": null,
+      "agent_score_delta": 0,
+      "draw_tenpai": false,
+      "tenpai_by_seat": {
+        "0": false,
+        "1": false,
+        "2": false,
+        "3": false
+      },
+      "illegal_action_count": 0,
+      "agent_illegal_action_count": 0,
+      "illegal_actions": [],
+      "opponents": [
+        {
+          "seat": 0,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 317
+        },
+        {
+          "seat": 1,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 319
+        },
+        {
+          "seat": 2,
+          "policy": "weighted",
+          "style": "menzen_defensive",
+          "seed": 321
+        }
+      ],
+      "winner_seats": [],
+      "winners": [],
+      "loser_seat": null,
+      "flow_reason": "reserved_wall_exhausted",
+      "wall_count_at_end": 16,
+      "score_delta": {
+        "0": 0,
+        "1": 0,
+        "2": 0,
+        "3": 0
+      },
+      "final_scores": {
+        "0": 20000,
+        "1": 20000,
+        "2": 20000,
+        "3": 20000
+      },
+      "model_counters_delta": {
+        "model_decisions": 58,
+        "fallback_decisions": 0,
+        "timeouts": 0
+      }
+    }
+  ],
+  "checkpoint_sha256": "9eda083d32bc18b8e2aa39c7f6c6ab6a3b2d95b98784f4d52926161ee648be62",
+  "comparison_design": {
+    "sample_type": "pilot_small_sample_not_statistically_conclusive",
+    "seed_range": [
+      0,
+      4
+    ],
+    "seed_count": 5,
+    "rotations_per_seed": 4,
+    "games_per_lineup": 20,
+    "same_wall_seeds_for_both_lineups": true,
+    "seat_rotation": [
+      "east",
+      "south",
+      "west",
+      "north"
+    ]
+  },
+  "comparison_delta_aggressive_minus_defensive": {
+    "wins": -1,
+    "self_draws": -1,
+    "deal_ins": 5,
+    "draws": -14,
+    "draw_tenpai": -1,
+    "total_score_delta": -1600,
+    "mean_score_delta": -80.0,
+    "win_rate": -0.05,
+    "draw_tenpai_rate": -0.05555555555555555
+  },
+  "runtime": {
+    "torch_version": "2.15.0+cpu",
+    "checkpoint_filename": "bc_v2.pt"
+  }
+}

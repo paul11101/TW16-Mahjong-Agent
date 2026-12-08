@@ -22,7 +22,7 @@ from pathlib import Path
 
 from src.common.logger import AppLogger
 from src.control.errors import ERR_ACTION_TIMEOUT
-from src.control.game_profile import ITAIWANMJ16
+from src.control.game_profile import ITAIWANMJ16, DesktopWinds, add_desktop_wind_args
 from src.control.game_runner import GameRunner, PHASE_REACTION
 from src.control.hotkeys import DEFAULT_BINDINGS, HotkeyWatcher
 from src.control.mouse import CountingMouse, MouseController, RepeatClickMouse
@@ -45,6 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="正式遊戲連續出牌")
     add_common_args(parser)
     add_action_args(parser)
+    add_desktop_wind_args(parser)
     parser.set_defaults(title=ITAIWANMJ16.title_contains, max_retries=0)
     parser.add_argument("--templates", default="data/samples")
     parser.add_argument("--min-conf", type=float, default=0.6)
@@ -72,6 +73,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     args = build_parser().parse_args()
+    desktop_winds = DesktopWinds(dealer=args.dealer, round_wind=args.round_wind)
 
     session = open_session(args)
     if session is None:
@@ -110,7 +112,7 @@ def main() -> int:
             turns = make_vision_turns(
                 controller, vision, mapper, guard, session.region,
                 game_id=game_id, ids=ids, logger=logger,
-                policy=ActionPolicy(include_candidate_scores=False),
+                policy=ActionPolicy(include_candidate_scores=False), desktop_winds=desktop_winds,
                 foreground_check=session.locator.is_foreground,
                 verifier=verifier, retry=retry,
                 confirm=not args.no_confirm, min_confidence=args.min_conf,
