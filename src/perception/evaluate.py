@@ -34,7 +34,7 @@ def generate_initial_ground_truth(detector):
 
 
 def run_gt_evaluation(detector, inject_error=False):
-    """W11 Day 1 & Day 5：對照人工標準答案 JSON，精準指出第一個辨錯的檔名與錯牌位置"""
+    """W11 Day 1 & Day 5：對照人工標準答案 JSON，輸出每張預測牌、預測按鈕、錯圖路徑與可重跑基準報告"""
     if not os.path.exists(GT_PATH):
         print(f"❌ 找不到 {GT_PATH}，請先執行：python -m src.perception.evaluate --init-gt")
         return
@@ -42,7 +42,6 @@ def run_gt_evaluation(detector, inject_error=False):
     with open(GT_PATH, "r", encoding="utf-8") as f:
         gt_records = json.load(f)
 
-    # 驗收測試：故意修改第一張圖的第一張牌名，驗證程式能否抓出錯牌位置
     if inject_error and gt_records:
         first_file = sorted(gt_records.keys())[0]
         if gt_records[first_file]["hand_cards"]:
@@ -54,10 +53,12 @@ def run_gt_evaluation(detector, inject_error=False):
     total = len(gt_records)
     exact_match = 0
     first_error_reported = False
+    per_frame_results = []
+    error_image_paths = []
 
-    print("=" * 60)
-    print("🎯 開始執行 W11 視覺辨識標準答案比對 (Ground Truth Evaluation)")
-    print("=" * 60)
+    print("=" * 64)
+    print("🎯 開始執行 W11 視覺辨識可重跑基準評測 (Reproducible Benchmark)")
+    print("=" * 64)
 
     for fname in sorted(gt_records.keys()):
         img_path = os.path.join(STREAM_DIR, fname)
@@ -76,28 +77,55 @@ def run_gt_evaluation(detector, inject_error=False):
         gt_buttons = sorted(gt["buttons"])
         gt_turn = bool(gt["is_my_turn"])
 
-        if pred_cards == gt_cards and pred_buttons == gt_buttons and pred_turn == gt_turn:
+        is_match = (pred_cards == gt_cards and pred_buttons == gt_buttons and pred_turn == gt_turn)
+        if is_match:
             exact_match += 1
-        elif not first_error_reported:
-            first_error_reported = True
-            print(f"🚨 發現第一個辨識不一致！檔案：{fname}")
-            if pred_cards != gt_cards:
-                max_len = max(len(pred_cards), len(gt_cards))
-                for idx in range(max_len):
-                    p_val = pred_cards[idx] if idx < len(pred_cards) else "<缺牌>"
-                    g_val = gt_cards[idx] if idx < len(gt_cards) else "<多牌>"
-                    if p_val != g_val:
-                        print(f"   👉 首個錯牌位置：手牌第 {idx + 1} 張 | 人工答案: '{g_val}' vs 系統預測: '{p_val}'")
-                        break
-            if pred_buttons != gt_buttons:
-                print(f"   👉 按鈕不一致 | 人工答案: {gt_buttons} vs 系統預測: {pred_buttons}")
-            if pred_turn != gt_turn:
-                print(f"   👉 輪次判斷不一致 | 人工答案: {gt_turn} vs 系統預測: {pred_turn}")
+        else:
+            error_image_paths.append(img_path)
+            if not first_error_reported:
+                first_error_reported = True
+                print(f"🚨 發現第一個辨識不一致！檔案：{fname}")
+                if pred_cards != gt_cards:
+                    max_len = max(len(pred_cards), len(gt_cards))
+                    for idx in range(max_len):
+                        p_val = pred_cards[idx] if idx < len(pred_cards) else "<缺牌>"
+                        g_val = gt_cards[idx] if idx < len(gt_cards) else "<多牌>"
+                        if p_val != g_val:
+                            print(f"   👉 首個錯牌位置：手牌第 {idx + 1} 張 | 人工答案: '{g_val}' vs 系統預測: '{p_val}'")
+                            break
+                if pred_buttons != gt_buttons:
+                    print(f"   👉 按鈕不一致 | 人工答案: {gt_buttons} vs 系統預測: {pred_buttons}")
+                if pred_turn != gt_turn:
+                    print(f"   👉 輪次判斷不一致 | 人工答案: {gt_turn} vs 系統預測: {pred_turn}")
+
+        per_frame_results.append({
+            "file": fname,
+            "image_path": img_path,
+            "match": is_match,
+            "pred_hand_cards": pred_cards,
+            "pred_buttons": pred_buttons,
+            "pred_is_my_turn": pred_turn,
+        })
 
     pass_rate = (exact_match / total * 100) if total > 0 else 0
-    print("-" * 60)
+    out_report = {
+        "benchmark_version": "W11_D5_frozen_v1",
+        "exact_match_count": exact_match,
+        "total_frames": total,
+        "pass_rate_pct": round(pass_rate, 2),
+        "error_image_paths": error_image_paths,
+        "predictions": per_frame_results,
+    }
+
+    report_path = "data/ground_truth/w11_day5_benchmark_output.json"
+    with open(report_path, "w", encoding="utf-8") as f:
+        json.dump(out_report, f, ensure_ascii=False, indent=2)
+
+    print("-" * 64)
     print(f"📊 整手完全命中率：{exact_match}/{total} ({pass_rate:.1f}%)")
-    print("=" * 60)
+    print(f"🖼️ 錯圖路徑清單   ：{error_image_paths if error_image_paths else '[] (無錯圖)'}")
+    print(f"📁 可重跑基準輸出 ：{report_path}")
+    print("=" * 64)
 
 
 def run_legacy_benchmark(detector):
