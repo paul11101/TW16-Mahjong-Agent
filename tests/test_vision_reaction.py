@@ -4,12 +4,20 @@
     python -m tests.test_vision_reaction
 """
 
+import json
+
+import pytest
+
+from src.common.logger import AppLogger
 from src.common.schemas import ActionType
+from src.control.action_executor import RetryPolicy
 from src.control.game_runner import PHASE_OVER, PHASE_REACTION, PHASE_WAITING, Snapshot
+from src.control.vision_adapter import DetectorVision
 from src.control.vision_turns import pick_reaction_button
 from tests._runner import run_module
 from tests.test_game_runner import make, result, seq, snap
-from tests.test_vision_turns import S16, build
+from tests.test_retry import FakeVerifier, bad, ok
+from tests.test_vision_turns import OVER, S16, build
 
 
 def btn(name, x, conf=0.9):
@@ -154,6 +162,53 @@ def test_same_reaction_screen_repeated_does_not_hit_max_attempts():
 
     assert summary.finished and summary.reason == "game_over"
     assert summary.completed == 5 and summary.interventions == 0
+
+
+@pytest.mark.parametrize("new_prompt_after_grace", [False, True])
+def test_pass_timeout_resumes_at_next_identified_prompt(monkeypatch, tmp_path, new_prompt_after_grace):
+    """取消的位置相同，仍可依新的棄牌、來源與按鈕確認上一個提示已結束。"""
+    before = {**S16, "action_buttons": [btn("btn_peng", 250), btn("btn_pass", 300)],
+              "reaction_target": {"tile": 6, "player_id": 2}}
+    after = {**S16, "action_buttons": [btn("btn_chi", 250), btn("btn_pass", 300)],
+             "reaction_target": {"tile": 7, "player_id": 3}}
+    checks = iter(([before, before] if new_prompt_after_grace else [before]) + [after])
+    monkeypatch.setattr(DetectorVision, "read_pass_prompt", lambda self, frame: (next(checks), 1), raising=False)
+    verifier = FakeVerifier(([bad(), bad()] if new_prompt_after_grace else [bad()]) + [ok()])
+    with AppLogger(log_dir=str(tmp_path), game_id="g") as logger:
+        runner, mouse, _, _ = build([before, before, after, after, OVER], verifier=verifier,
+                                    retry=RetryPolicy(max_retries=0), logger=logger)
+        summary = runner.run()
+
+    assert summary.finished and summary.completed == 2 and summary.interventions == 0
+    assert mouse.clicks == [(320, 57), (320, 57)]  # 各點一次，分屬不同提示。
+    events = [json.loads(line) for line in (tmp_path / "g.jsonl").read_text(encoding="utf-8").splitlines()]
+    (advance,) = (e["payload"] for e in events if e["payload"].get("kind") == "vision_pass_prompt_advanced")
+    assert (advance["previous_tile"], advance["previous_player"], advance["next_tile"], advance["next_player"]) == (6, 2, 7, 3)
+    receipts = [e for e in events if e["event_type"] == "action_completed"]
+    assert receipts[0]["metadata"]["verification"][-1]["phase"] == "game_state"
+
+
+@pytest.mark.parametrize("case", ["same_prompt", "unknown_prompt", "same_buttons"])
+def test_pass_timeout_requires_observable_prompt_progress(monkeypatch, case):
+    """同一提示、辨識不到提示或無法區分新反應時，都不能認定過牌成功。"""
+    before = {**S16, "action_buttons": [btn("btn_peng", 250), btn("btn_pass", 300)],
+              "reaction_target": {"tile": 6, "player_id": 2}}
+    after = {**S16, "action_buttons": [btn("btn_chi", 250), btn("btn_pass", 300)],
+             "reaction_target": {"tile": 7, "player_id": 3}}
+    if case == "same_prompt":
+        after["reaction_target"] = before["reaction_target"]
+    if case == "unknown_prompt":
+        after["reaction_target"] = None
+    if case == "same_buttons":
+        after["action_buttons"] = before["action_buttons"]
+    checks = iter([before, after, after])
+    monkeypatch.setattr(DetectorVision, "read_pass_prompt", lambda self, frame: (next(checks), 1), raising=False)
+    verifier = FakeVerifier([bad(), bad(), ok()])
+    _, mouse, _, turns = build([before], verifier=verifier, retry=RetryPolicy(max_retries=1))
+    outcome = react(turns, before)
+
+    assert outcome.error == "ACTION_TIMEOUT" and not outcome.success
+    assert mouse.clicks == [(320, 57)] and outcome.receipt.retry_count == 0
 
 
 if __name__ == "__main__":

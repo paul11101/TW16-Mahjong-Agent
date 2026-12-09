@@ -3,7 +3,7 @@
 出牌回合：
     VisionObserver 的 Snapshot（已判定輪到自己、暗牌張數符合副露狀態）
     -> 手牌牌 ID（來自視覺）-> 建立最小 GameState
-    -> confirm=True：再重拍一次並要求和第一次讀到的手牌一致（多幀確認），不一致就暫停
+    -> confirm=True：重拍確認手牌一致。操作區未變時可沿用已穩定的牌框，否則重新辨識
        confirm=False：直接用這次的牌框（省一次辨識時間），低信心就暫停
     -> run_discard_turn（決策 + 點擊 + 畫面驗證）
 
@@ -23,10 +23,10 @@ from typing import Any, Callable, Iterable
 from pathlib import Path
 
 from src.common.schemas import ActionType
-from src.control.action_executor import PlannedClicks, execute_action
+from src.control.action_executor import PlannedClicks, RetryPolicy, execute_action
 from src.control.button_mapper import ButtonMapper, plan_reaction_click
 from src.control.capture import CaptureRegion
-from src.control.errors import ERR_LOW_CONFIDENCE, ERR_STATE_MISMATCH
+from src.control.errors import ERR_CAPTURE_FAILED, ERR_LOW_CONFIDENCE, ERR_STATE_MISMATCH
 from src.control.event_log import log_info
 from src.control.game_profile import DesktopWinds
 from src.control.game_runner import PHASE_MY_TURN, PHASE_REACTION, Snapshot
@@ -91,6 +91,8 @@ def make_vision_turns(
     min_button_x: float = 0.6,
     debug_dir: str | None = None,
     clock: Callable[[], float] = time.monotonic,
+    discard_frame_unchanged: Callable[[Any], bool] | None = None,
+    trace_discard_reuse: bool = False,
 ) -> dict[str, Callable[[Snapshot], TurnResult]]:
     """回傳 GameRunner 的 turn_fns。"""
     policy = policy or ActionPolicy(include_candidate_scores=False)
@@ -104,22 +106,58 @@ def make_vision_turns(
     def discard_turn(snap: Snapshot) -> TurnResult:
         if shared["unconfirmed_meld"]:
             return stop_on_unconfirmed_meld()
-        boxes = boxes_from_cards(snap.data.get("hand_cards", []), vision.last_back)
+        data = snap.data
+        boxes = boxes_from_cards(data.get("hand_cards", []), vision.last_back)
         tiles = [b.tile for b in boxes]
         state = desktop_winds.make_state(game_id, tiles, seat=seat)
         state.players[seat].melds = list(own_melds or ())
 
         meld_hand_reused = snap.detail.get("meld_hand_reused", False)
         if confirm and not meld_hand_reused:
+            # 沿用前必須已通過多幀確認；仍由 prepare_turn 檢查牌種和張數。
+            reuse_blocked_by = None
+            if not data.get("is_my_turn"):
+                reuse_blocked_by = "turn_indicator_missing"
+            elif (data.get("verification") or {}).get("is_stable") is not True:
+                reuse_blocked_by = "hand_not_confirmed"
+            elif not all(box.confidence >= max(0.6, min_confidence) for box in boxes):
+                reuse_blocked_by = "hand_confidence_below_threshold"
+            may_reuse = discard_frame_unchanged is not None and reuse_blocked_by is None
+            reused = False
+
+            def confirm_boxes(frame):
+                """只在第一次重拍比對原觀察，後續重拍都重新辨識。"""
+                nonlocal may_reuse, reused
+                if may_reuse and discard_frame_unchanged is not None:
+                    may_reuse = False
+                    if discard_frame_unchanged(frame):
+                        reused = True
+                        return boxes
+                confirmed = vision.checked_hand_boxes(frame)
+                if discard_frame_unchanged is not None and not vision.last_state.get("is_my_turn"):
+                    return None  # 重辨識後若已換人，手牌相同也不能出牌。
+                return confirmed
+
             prepared = prepare_turn(
-                controller, guard, mapper, controller.capture, vision.checked_hand_boxes, tiles,
+                controller, guard, mapper, controller.capture, confirm_boxes, tiles,
                 game_id=game_id, next_event_id=ids.next, logger=logger,
                 meld_count=len(state.players[seat].melds),
                 max_attempts=refresh_attempts, retry_delay=retry_delay,
                 context={"phase": snap.phase}, sleep=sleep,
             )
+            if trace_discard_reuse:
+                if may_reuse and prepared.refresh.error == ERR_CAPTURE_FAILED:
+                    reuse_blocked_by = "fresh_capture_missing"
+                elif reused and (not prepared.ok or prepared.refresh.attempts != 1):
+                    reuse_blocked_by = "reused_hand_rejected"
+                if reuse_blocked_by is not None:
+                    log_info(logger, ids.next, game_id, "hand_refresh_reuse_missed", reason=reuse_blocked_by)
             if prepared.failure is not None:
                 return prepared.failure
+            if reused and prepared.refresh.attempts == 1:
+                log_info(logger, ids.next, game_id, "hand_refresh_reused",
+                         reason="unchanged_frame", comparison="hand_row_and_controls",
+                         tiles=len(tiles), meld_count=len(state.players[seat].melds))
         else:
             if any(b.confidence < min_confidence for b in boxes):
                 controller.pause()
@@ -183,6 +221,18 @@ def make_vision_turns(
              "bbox": list(b.get("bbox", ()))}
             for b in state.get("action_buttons", [])
         ]
+
+    def pass_prompt_signature(frame):
+        """讀取過牌提示的棄牌、來源和可操作按鈕，供逾時後比對。"""
+        observation = vision.read_pass_prompt(frame)
+        if observation is None:
+            return None
+        data, back = observation
+        target = data.get("reaction_target")
+        actions = {box.action for box in usable(data, back)}
+        if target is None or "pass" not in actions or not actions & {"chi", "pong"}:
+            return None
+        return (target["tile"], target["player_id"]), actions
 
     def save_debug(frame, boxes, chosen) -> None:
         """存下畫面：紅框 = 要點的按鈕，綠框 = 其他偵測到的按鈕。"""
@@ -272,13 +322,54 @@ def make_vision_turns(
             plan = plan_reaction_click(decision, button_mapper, region)
             return PlannedClicks(plan.frame_points, plan.screen_points, detail=plan)
 
+        confirmed_prompt = None
+
+        def pass_prompt_advanced() -> bool:
+            """確認舊提示已結束，而且下一輪觀察能分辨新的提示。"""
+            nonlocal confirmed_prompt
+            if frame is None or (foreground_check is not None and not foreground_check()):
+                return False
+            if confirmed_prompt is None:
+                confirmed_prompt = pass_prompt_signature(frame)
+                if confirmed_prompt is None:
+                    return False
+            current_frame = controller.capture()
+            if current_frame is None or current_frame.shape != frame.shape:
+                return False
+            current = pass_prompt_signature(current_frame)
+            if current is None:
+                return False
+            (old_tile, old_player), old_actions = confirmed_prompt
+            (new_tile, new_player), new_actions = current
+            if (old_tile, old_player) == (new_tile, new_player):
+                return False
+
+            # 預設的觀察指紋用按鈕區分反應；自動副露時也有棄牌與座位。
+            observed_actions = set(snap.detail.get("buttons") or old_actions)
+            observed_target = snap.detail.get("reaction_target")
+            target_changed = observed_target is not None and (
+                observed_target["tile"], observed_target["player_id"]
+            ) != (new_tile, new_player)
+            if not target_changed and (new_actions == old_actions or new_actions == observed_actions):
+                return False
+
+            log_info(logger, ids.next, game_id, "vision_pass_prompt_advanced",
+                     previous_tile=old_tile, previous_player=old_player, previous_buttons=sorted(old_actions),
+                     next_tile=new_tile, next_player=new_player, next_buttons=sorted(new_actions))
+            return True
+
+        active_retry = None if is_meld else retry
+        if chosen == "pass" and active_retry is not None:
+            # 逾時後可以繼續驗證，舊座標可能已屬於下一個提示。
+            active_retry = RetryPolicy(max_retries=0, grace_wait=active_retry.grace_wait)
         receipt, planned = execute_action(
             action.id, action.tile, plan_fn, controller,
             game_id=game_id, decision_id=f"decision_{ids.next()}",
             schema_action=to_schema_action(action),
             next_event_id=ids.next, logger=logger,
             foreground_check=foreground_check, verifier=active_verifier,
-            retry=None if is_meld else retry,
+            retry=active_retry,
+            already_done=pass_prompt_advanced if chosen == "pass" and frame is not None else None,
         )
         if expected is not None and receipt.ui_action_executed:
             if receipt.state_verified:

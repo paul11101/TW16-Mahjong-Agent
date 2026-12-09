@@ -21,8 +21,11 @@ import argparse
 from datetime import datetime, timezone
 from pathlib import Path
 
+import numpy as np
+
 from src.common.logger import AppLogger
 from src.control.errors import ERR_ACTION_TIMEOUT
+from src.control.event_log import log_info
 from src.control.game_profile import ITAIWANMJ16, DesktopWinds, add_desktop_wind_args
 from src.control.game_runner import GameRunner, PHASE_REACTION
 from src.control.hotkeys import DEFAULT_BINDINGS, HotkeyWatcher
@@ -30,8 +33,11 @@ from src.control.mouse import CountingMouse, MouseController, RepeatClickMouse
 from src.control.pipeline import EventIds
 from src.control.state_guard import StateGuard
 from src.control.tile_mapper import TileMapper
-from src.control.vision_adapter import DetectorVision, VisionObserver
+from src.control.vision_adapter import (
+    DetectorVision, VisionObserver, boxes_from_cards, changed_action_areas, discard_hand_rows,
+)
 from src.control.vision_turns import make_vision_turns
+from src.control.window import WindowNotFoundError
 from src.control.model_adapter import add_policy_args, policy_from_args
 from src.control.step_trace import add_trace_args, make_tracer
 from src.perception.detector import MahjongDetector
@@ -120,6 +126,46 @@ def main() -> int:
                 last_observed_frame = controller.capture()
                 return last_observed_frame
 
+            def game_over_after_action():
+                """逾時後確認終局，保留最後一次正常觀察，供需要暫停時存圖。"""
+                if not session.locator.is_foreground():
+                    return False
+                frame = controller.capture()
+                return frame is not None and vision.is_round_over_frame(frame)
+
+            def discard_frame_unchanged(frame):
+                """比對整排手牌，再以新截圖確認回合、按鈕和視窗座標。"""
+                previous = last_observed_frame
+                boxes = boxes_from_cards(vision.last_state.get("hand_cards", ()), vision.last_back)
+                rows = discard_hand_rows(boxes, frame.shape)
+                details = {}
+                if previous is None:
+                    reason = "observed_capture_missing"
+                elif previous.shape != frame.shape:
+                    reason = "frame_size_changed"
+                    details = {"before_shape": previous.shape, "fresh_shape": frame.shape}
+                elif rows is None:
+                    reason = "hand_row_unavailable"
+                elif not np.array_equal(previous[rows], frame[rows]):
+                    reason = "hand_row_changed"
+                    if args.trace:
+                        details = {"hand_rows": [rows.start, rows.stop],
+                                   "frame_size": [frame.shape[1], frame.shape[0]],
+                                   "changed_areas": changed_action_areas(previous, frame)}
+                else:
+                    try:
+                        if session.locator.locate() == session.region:
+                            reason = vision.discard_controls_change(frame)
+                            if reason is None:
+                                return True
+                        else:
+                            reason = "window_region_changed"
+                    except WindowNotFoundError:
+                        reason = "window_not_found"
+                if args.trace:
+                    log_info(logger, ids.next, game_id, "hand_refresh_reuse_missed", reason=reason, **details)
+                return False
+
             observer = VisionObserver(
                 capture_for_observation, vision,
                 meld_count_fn=(lambda: len(own_melds)) if own_melds is not None else None,
@@ -135,6 +181,8 @@ def main() -> int:
                 click_reactions=not args.no_react,
                 own_melds=own_melds,
                 debug_dir=args.log_dir,
+                discard_frame_unchanged=discard_frame_unchanged,
+                trace_discard_reuse=args.trace,
             )
             react = turns[PHASE_REACTION]
 
@@ -155,7 +203,6 @@ def main() -> int:
             def on_pause(error):
                 """儲存暫停畫面，出牌或反應逾時時也保留先前的觀察畫面。"""
                 import cv2
-                import numpy as np
 
                 nonlocal pause_count
                 pause_count += 1
@@ -187,6 +234,7 @@ def main() -> int:
                 idle_timeout=args.idle_timeout or None, pause_timeout=args.pause_timeout,
                 max_steps=args.max_steps, on_pause=on_pause,
                 strategy_version=getattr(policy, "strategy_version", None),
+                game_over_probe=game_over_after_action,
             )
 
             watcher = None

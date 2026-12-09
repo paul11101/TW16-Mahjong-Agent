@@ -85,6 +85,25 @@ class MahjongDetector:
 
         return is_my_turn, len(settlement_btns) > 0
 
+    def detect_controls(self, image):
+        """辨識回合、動畫、結算及按鈕，供重拍確認沿用同一組模板。"""
+        img_h, img_w = image.shape[:2]
+        current_scale = calculate_dynamic_scale(img_h, self.base_scale, self.base_height)
+        self._update_template_cache(current_scale)
+        buttons_roi = {'top': int(img_h * 0.50), 'left': int(img_w * 0.45),
+                       'width': int(img_w * 0.47), 'height': int(img_h * 0.38)}
+        anim_keys = [k for k in self.templates if k.startswith('anim_')]
+        button_keys = [k for k in self.templates if k.startswith('btn_')]
+        is_animating, active_animations = self.detect_animation(image, anim_keys, threshold=0.70, current_scale=current_scale)
+        is_my_turn, in_settlement = self.detect_turn_and_settlement(image, current_scale=current_scale)
+        return {
+            'is_animating': is_animating,
+            'active_animations': active_animations,
+            'is_my_turn': is_my_turn,
+            'in_settlement': in_settlement,
+            'action_buttons': self._detect_buttons(image, buttons_roi, button_keys, current_scale),
+        }
+
     def detect_full_state(self, image, scan_secondary_rois=False):
         start_time = time.time()
         if image is None:
@@ -93,33 +112,22 @@ class MahjongDetector:
         img_h, img_w = image.shape[:2]
 
         current_scale = calculate_dynamic_scale(img_h, self.base_scale, self.base_height)
-        self._update_template_cache(current_scale)
+        controls = self.detect_controls(image)
 
-        # 🎯 精準 ROI (buttons 對齊愛台灣麻將右側操作區 top:0.50~0.88, left:0.45~0.92)
         ROIS = {
             'hand': {'top': int(img_h * 0.68), 'left': 0, 'width': img_w, 'height': int(img_h * 0.32)},
             'flower': {'top': int(img_h * 0.45), 'left': 0, 'width': img_w, 'height': int(img_h * 0.55)},
             'river': {'top': int(img_h * 0.20), 'left': int(img_w * 0.20), 'width': int(img_w * 0.60), 'height': int(img_h * 0.45)},
-            'melds': {'top': int(img_h * 0.65), 'left': int(img_w * 0.78), 'width': int(img_w * 0.22), 'height': int(img_h * 0.20)},
-            'buttons': {'top': int(img_h * 0.50), 'left': int(img_w * 0.45), 'width': int(img_w * 0.47), 'height': int(img_h * 0.38)}
+            'melds': {'top': int(img_h * 0.65), 'left': int(img_w * 0.78), 'width': int(img_w * 0.22), 'height': int(img_h * 0.20)}
         }
 
         normal_card_keys = [k for k in self.templates.keys() if k.isdigit() and int(k) < 34]
         flower_card_keys = [k for k in self.templates.keys() if (k.isdigit() and 34 <= int(k) < 42) or str(k).startswith(('34', '35', '36', '37', '38', '39', '40', '41'))]
-        button_keys = [k for k in self.templates.keys() if k.startswith('btn_')]
-        anim_keys = [k for k in self.templates.keys() if k.startswith('anim_')]
-
-        is_animating, active_animations = self.detect_animation(image, anim_keys, threshold=0.70, current_scale=current_scale)
-        is_my_turn, in_settlement = self.detect_turn_and_settlement(image, current_scale=current_scale)
-
         hand_cards = match_templates_in_crop(image, ROIS['hand'], self.small_templates_gray, self.templates, normal_card_keys, self.default_threshold, current_scale)
         flower_cards = match_templates_in_crop(image, ROIS['flower'], self.small_templates_gray, self.templates, flower_card_keys, self.default_threshold, current_scale)
 
-        # ⚡ 動作按鈕每幀必測，閾值 0.55 兼顧半透明底色按鈕 (如 btn_chi)
-        buttons = self._detect_buttons(image, ROIS['buttons'], button_keys, current_scale)
-
         verification = self.verifier.update(hand_cards)
-        validity = self.verifier.validate_state(hand_cards, in_settlement=in_settlement)
+        validity = self.verifier.validate_state(hand_cards, in_settlement=controls['in_settlement'])
 
         river_cards, melds = [], []
         if scan_secondary_rois:
@@ -132,12 +140,8 @@ class MahjongDetector:
             'flower_cards': flower_cards,
             'river_cards': river_cards,
             'melds': melds,
-            'action_buttons': buttons,
+            **controls,
             'verification': verification,
-            'active_animations': active_animations,
-            'is_animating': is_animating,
-            'is_my_turn': is_my_turn,
-            'in_settlement': in_settlement,
             'validity': validity,
             'performance': {'cost_time_ms': round(cost_time, 2), 'fps': round(1000.0 / cost_time if cost_time > 0 else 0, 1)}
         }

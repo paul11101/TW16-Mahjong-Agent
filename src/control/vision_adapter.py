@@ -119,6 +119,11 @@ def needs_recapture(state: dict[str, Any]) -> bool:
     )
 
 
+def _is_round_over(state: dict[str, Any]) -> bool:
+    """流局提示會早於結算按鈕出現，兩種畫面都代表本局結束。"""
+    return bool(state.get("in_settlement") or "anim_round_draw" in (state.get("active_animations") or ()))
+
+
 def boxes_from_buttons(buttons: Sequence[dict[str, Any]], back: float = 1.0) -> list[ButtonBox]:
     """detector 的 action_buttons -> ButtonBox。detector 沒有「可不可點」資訊，一律視為可點。"""
     out: list[ButtonBox] = []
@@ -134,6 +139,63 @@ def boxes_from_buttons(buttons: Sequence[dict[str, Any]], back: float = 1.0) -> 
     return out
 
 
+def _action_area_bands(height: int, width: int) -> tuple[tuple[str, slice, slice], ...]:
+    """比對範圍是下半部與上半部中央，分段以便在日誌定位變化。"""
+    middle = height // 2
+    hand_band = int(height * 0.68)
+    bottom_strip = int(height * 0.94)
+    full_width = slice(0, width)
+    # 上半部只比對會出現動畫的中央區，避開右上角倒數。
+    return (
+        ("lower_table", slice(middle, hand_band), full_width),
+        ("hand_band", slice(hand_band, bottom_strip), full_width),
+        ("bottom_strip", slice(bottom_strip, height), full_width),
+        ("upper_center", slice(int(height * 0.30), middle), slice(width // 4, width * 3 // 4)),
+    )
+
+
+def same_action_areas(previous: np.ndarray, fresh: np.ndarray) -> bool:
+    """逐像素確認手牌、回合提示、操作按鈕和中央牌桌未變。"""
+    return previous.shape == fresh.shape and all(
+        np.array_equal(previous[rows, cols], fresh[rows, cols])
+        for _, rows, cols in _action_area_bands(*fresh.shape[:2])
+    )
+
+
+def changed_action_areas(previous: np.ndarray, fresh: np.ndarray) -> list[dict[str, Any]]:
+    """列出同尺寸 BGR 畫面比對中的變動像素數及畫面座標 (x, y, w, h)。"""
+    changes = []
+    for area, rows, cols in _action_area_bands(*fresh.shape[:2]):
+        before = previous[rows, cols]
+        after = fresh[rows, cols]
+        if np.array_equal(before, after):
+            continue
+        pixels = np.any(before != after, axis=2)
+        ys = np.flatnonzero(pixels.any(axis=1))
+        xs = np.flatnonzero(pixels.any(axis=0))
+        changes.append({
+            "area": area,
+            "changed_pixels": int(np.count_nonzero(pixels)),
+            "bbox": [cols.start + int(xs[0]), rows.start + int(ys[0]),
+                     int(xs[-1] - xs[0] + 1), int(ys[-1] - ys[0] + 1)],
+        })
+    return changes
+
+
+def discard_hand_rows(boxes: Sequence[TileBox], frame_shape: Sequence[int]) -> slice | None:
+    """用可信牌框圈定手牌高度，橫向保留整列以檢查新出現或移動的牌。"""
+    height, width = frame_shape[:2]
+    if not boxes or any(
+        not (0 <= box.x < box.x + box.w <= width and 0 <= box.y < box.y + box.h <= height)
+        for box in boxes
+    ):
+        return None
+    padding = max(box.h for box in boxes) // 8
+    top = min(box.y for box in boxes) - padding
+    bottom = max(box.y + box.h for box in boxes) + padding
+    return slice(max(0, top), min(height, bottom))
+
+
 @dataclass(frozen=True)
 class ConfirmedMeldFrame:
     """副露後已辨識的暗牌和對應的原始截圖。"""
@@ -145,16 +207,7 @@ class ConfirmedMeldFrame:
 
     def matches(self, frame: np.ndarray) -> bool:
         """確認手牌區、回合提示、操作按鈕和中央牌桌沒有變化。"""
-        if self.frame.shape != frame.shape:
-            return False
-        height, width = frame.shape[:2]
-        middle = height // 2
-        # 自己回合的倒數在右上方；上半部只比中央，讓倒數能正常走動。
-        center = np.s_[int(height * 0.30):middle, width // 4:width * 3 // 4]
-        return (
-            np.array_equal(self.frame[middle:], frame[middle:])
-            and np.array_equal(self.frame[center], frame[center])
-        )
+        return same_action_areas(self.frame, frame)
 
     def can_reuse_hand(self, state: dict[str, Any], back: float) -> bool:
         """新畫面仍可出牌且暗牌相符時，可用這次辨識的牌框。"""
@@ -211,6 +264,26 @@ class DetectorVision:
     def remember_confirmed_meld(self, frame: ConfirmedMeldFrame | None) -> None:
         """把最後一幀已驗證的副露畫面交給下一次整局觀察。"""
         self._confirmed_meld_frame = frame
+
+    def read_pass_prompt(self, frame: np.ndarray) -> tuple[dict[str, Any], float] | None:
+        """逾時時讀取過牌提示的棄牌與座位，保留原有的多幀手牌辨識歷史。"""
+        detect_controls = getattr(self.detector, "detect_controls", None)
+        if detect_controls is None:
+            return None
+        image, back = normalize_frame(frame, self.base_height)
+        state = detect_controls(image)
+        if any(state.get(flag) for flag in ("is_my_turn", "is_animating", "in_settlement")):
+            return None
+        if not any(
+            button_action(b.get("name", "")) in ("chi", "pong")
+            and b.get("confidence", 0.0) >= MIN_MELD_BUTTON_CONFIDENCE
+            for b in state.get("action_buttons", ())
+        ):
+            return None
+        target = self._match_reaction_target(image)
+        if target is None:
+            return None
+        return {**state, "reaction_target": target}, back
 
     def detect_for_observation(self, frame: np.ndarray) -> tuple[dict[str, Any], bool]:
         """副露確認只用於下一次觀察；畫面有變時驗證新辨識的暗牌。"""
@@ -289,6 +362,30 @@ class DetectorVision:
             return None
         return boxes
 
+    def discard_controls_change(self, frame: np.ndarray) -> str | None:
+        """重驗新幀的操作條件。回傳阻擋沿用的原因，保留上一幀的手牌觀察。"""
+        image, _ = normalize_frame(frame, self.base_height)
+        fresh = self.detector.detect_controls(image)
+        if fresh["in_settlement"]:
+            return "fresh_settlement"
+        if fresh["is_animating"]:
+            return "fresh_animation"
+        if not fresh["is_my_turn"]:
+            return "fresh_turn_indicator_missing"
+        previous_buttons = [(item["name"], item["bbox"]) for item in self.last_state.get("action_buttons", ())]
+        fresh_buttons = [(item["name"], item["bbox"]) for item in fresh["action_buttons"]]
+        if fresh_buttons != previous_buttons:
+            return "action_buttons_changed"
+        return None
+
+    def is_round_over_frame(self, frame: np.ndarray) -> bool:
+        """驗證逾時時只讀結算訊號，保留手牌觀察歷史和原始診斷影像。"""
+        detect_controls = getattr(self.detector, "detect_controls", None)
+        if detect_controls is None:
+            return False
+        image, _ = normalize_frame(frame, self.base_height)
+        return _is_round_over(detect_controls(image))
+
     def flower_boxes(self) -> list[TileBox]:
         return boxes_from_cards(
             self.last_state.get("flower_cards", []), self.last_back, zone="flower", margin_as_low=False
@@ -332,7 +429,7 @@ class VisionObserver:
         status = classify_hand(tiles, hand_size=self.hand_size, meld_count=melds)
 
         my_turn = bool(state.get("is_my_turn")) or not self.require_turn_indicator
-        if state.get("in_settlement"):
+        if _is_round_over(state):
             phase = PHASE_OVER
         elif needs_recapture(state):
             # 交給 GameRunner 重拍。回傳 waiting 會清除同一畫面的防重點擊紀錄。

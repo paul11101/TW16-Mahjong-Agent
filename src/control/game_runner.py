@@ -9,7 +9,7 @@
      超過 advance_timeout 還沒前進 -> NOT_ADVANCED，暫停等人處理。
      （像素層級的驗證仍在 verifier；這裡是「遊戲層級」的驗證。）
 - D3 完整事件日誌：暫停原因、整局摘要（game_finished）都寫進 JSONL。
-- D4 防重複點擊／逾時：已點擊卻失敗 -> 一律暫停，不自動重點；沒點擊的失敗才自動重試（有次數上限）。
+- D4 防重複點擊／逾時：已點擊卻失敗 -> 暫停或在確認終局後收尾；沒點擊的失敗才自動重試（有次數上限）。
 - D5 可回放：每一步寫進 <game_id>.game.json（每步存檔，中途當機也留得住）。
 - W7 點擊計數：controller.mouse 有 count（CountingMouse）時，每一步記錄實際點擊數與計畫點擊數，
      摘要的 extra_clicks 就是「超過 計畫點擊 + 重試」的點擊（重複點擊）。
@@ -32,6 +32,8 @@ from src.common.events import EventType
 from src.common.logger import AppLogger
 from src.control.controller import AgentController
 from src.control.errors import (
+    ERR_ACTION_NOT_STABLE,
+    ERR_ACTION_TIMEOUT,
     ERR_IDLE_TIMEOUT,
     ERR_NOT_ADVANCED,
     ERR_OBSERVE_FAILED,
@@ -155,6 +157,7 @@ class GameRunner:
         on_pause: Callable[[str | None], None] | None = None,
         strategy_version: str | None = None,
         decision_ms_fn: Callable[[], float | None] | None = None,
+        game_over_probe: Callable[[], bool] | None = None,
     ) -> None:
         if max_step_attempts < 1 or max_steps < 1 or max_observe_failures < 1:
             raise ValueError("max_step_attempts / max_steps / max_observe_failures 至少為 1")
@@ -178,6 +181,7 @@ class GameRunner:
         self.on_pause = on_pause
         self.strategy_version = strategy_version
         self.decision_ms_fn = decision_ms_fn
+        self.game_over_probe = game_over_probe
 
         self.records: list[StepRecord] = []
         self.error_counts: Counter[str] = Counter()
@@ -240,6 +244,17 @@ class GameRunner:
         except Exception as exc:  # noqa: BLE001  讀不到畫面不應讓整個程式當掉
             self._log("observe_error", error=f"{type(exc).__name__}: {exc}")
             return None
+
+    def _game_over_after_unverified_action(self, record: StepRecord) -> bool:
+        """只有點擊已送出、驗證逾時或未穩定時，才額外確認畫面是否已終局。"""
+        if (self.game_over_probe is None or not record.ui_action_executed or not self.controller.is_running
+                or record.error not in (ERR_ACTION_TIMEOUT, ERR_ACTION_NOT_STABLE)):
+            return False
+        try:
+            return self.game_over_probe()
+        except Exception as exc:  # noqa: BLE001  讀不到新畫面時延續既有暫停流程。
+            self._log("game_over_probe_error", error=f"{type(exc).__name__}: {exc}")
+            return False
 
     def _act(self, snap: Snapshot, index: int, attempt: int) -> _StepOutcome:
         """呼叫回合函式，回傳 (紀錄, 結果, 是否為例外)。"""
@@ -451,6 +466,12 @@ class GameRunner:
                 or self.controller.is_paused
             )
             if must_pause:
+                if self._game_over_after_unverified_action(record):
+                    self._log("game_over_after_unverified_action", step=record.index, phase=record.phase,
+                              action_id=record.action_id, error=record.error)
+                    finished = True
+                    reason = "game_over"
+                    break
                 self._pause_for_human(record.error, count=False, phase=record.phase)
             else:
                 self._sleep(self.poll_interval)  # 沒有點擊的失敗：重新觀察後自動再試

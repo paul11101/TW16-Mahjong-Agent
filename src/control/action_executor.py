@@ -281,8 +281,8 @@ def execute_action(
                     late_success = True
                     break
 
-                # (b) 只有「還是純逾時」且還有額度才重點
-                if late.error != ERR_ACTION_TIMEOUT or retry_count >= retry.max_retries:
+                # (b) 只有純逾時才做最後一次牌局確認，零重點額度也可確認畫面已前進。
+                if late.error != ERR_ACTION_TIMEOUT:
                     break
 
                 # (b2) 多等的這段時間，遊戲層級已經前進 -> 不重點
@@ -290,6 +290,9 @@ def execute_action(
                     result = VerifyResult(True, True, late.elapsed_ms, late.polls, late.change_ratio)
                     record(result, "game_state", index)
                     late_success = True
+                    break
+
+                if retry_count >= retry.max_retries:
                     break
 
                 # (c) 重點前重新檢查安全條件（與第一次點擊相同）
