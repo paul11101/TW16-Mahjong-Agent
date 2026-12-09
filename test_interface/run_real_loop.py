@@ -2,6 +2,7 @@
 
 事前準備（同 run_real_game）：桌面版遊戲固定視窗、手動模式、不要最小化或被擋住；
 遊戲若以系統管理員執行，PowerShell 也要用系統管理員。
+可在牌桌上其他玩家的回合啟動。使用模型時會先載入並暖機，再開始倒數與切換視窗。
 
 用法（專案根目錄）：
     python -m test_interface.run_real_loop --delay 3
@@ -31,6 +32,8 @@ from src.control.state_guard import StateGuard
 from src.control.tile_mapper import TileMapper
 from src.control.vision_adapter import DetectorVision, VisionObserver
 from src.control.vision_turns import make_vision_turns
+from src.control.model_adapter import add_policy_args, policy_from_args
+from src.control.step_trace import add_trace_args, make_tracer
 from src.perception.detector import MahjongDetector
 from src.strategy.action_policy import ActionPolicy
 from test_interface.live_common import (
@@ -68,6 +71,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--idle-timeout", type=float, default=90.0, help="多久沒輪到自己就暫停（0 = 不限）")
     parser.add_argument("--pause-timeout", type=float, default=120.0)
     parser.add_argument("--no-hotkeys", action="store_true")
+    add_policy_args(parser)
+    add_trace_args(parser, venue="real_table")
     return parser
 
 
@@ -75,10 +80,20 @@ def main() -> int:
     args = build_parser().parse_args()
     desktop_winds = DesktopWinds(dealer=args.dealer, round_wind=args.round_wind)
 
+    if args.policy == "baseline":
+        policy = ActionPolicy(include_candidate_scores=False)
+    else:
+        print("正在載入並暖機模型…", flush=True)
+        try:
+            policy = policy_from_args(args)
+        except RuntimeError as exc:
+            print(f"❌ {exc}")
+            return 1
+        print(f"模型 {policy.strategy_version} 已載入。", flush=True)
+
     session = open_session(args)
     if session is None:
         return 1
-
     game_id = "realloop_" + datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     record_path = f"{args.log_dir}/{game_id}.game.json"
     vision = DetectorVision(
@@ -112,7 +127,7 @@ def main() -> int:
             turns = make_vision_turns(
                 controller, vision, mapper, guard, session.region,
                 game_id=game_id, ids=ids, logger=logger,
-                policy=ActionPolicy(include_candidate_scores=False), desktop_winds=desktop_winds,
+                policy=policy, desktop_winds=desktop_winds,
                 foreground_check=session.locator.is_foreground,
                 verifier=verifier, retry=retry,
                 confirm=not args.no_confirm, min_confidence=args.min_conf,
@@ -132,6 +147,9 @@ def main() -> int:
                     repeat_mouse.times = args.clicks
 
             turns[PHASE_REACTION] = react_once
+            tracer = make_tracer(args, game_id, controller.capture, policy)
+            if tracer is not None:
+                turns = tracer.wrap_all(turns)
             pause_count = 0
 
             def on_pause(error):
@@ -168,6 +186,7 @@ def main() -> int:
                 poll_interval=args.poll, advance_timeout=args.advance_timeout,
                 idle_timeout=args.idle_timeout or None, pause_timeout=args.pause_timeout,
                 max_steps=args.max_steps, on_pause=on_pause,
+                strategy_version=getattr(policy, "strategy_version", None),
             )
 
             watcher = None
