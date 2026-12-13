@@ -10,6 +10,12 @@ GT_PATH = "data/ground_truth/w11_eval_gt.json"
 STREAM_DIR = "data/raw/game_stream_02"
 
 
+def _extract_button_names(state):
+    """相容 detector.detect_full_state 回傳的 action_buttons 欄位"""
+    raw_btns = state.get("action_buttons") or state.get("buttons") or []
+    return [b["name"] for b in raw_btns]
+
+
 def generate_initial_ground_truth(detector):
     """生成 W11 初始人工標準答案基準檔草稿"""
     os.makedirs(os.path.dirname(GT_PATH), exist_ok=True)
@@ -24,7 +30,7 @@ def generate_initial_ground_truth(detector):
         state = detector.detect_full_state(img, scan_secondary_rois=False)
         gt_records[fname] = {
             "hand_cards": [c["name"] for c in state.get("hand_cards", [])],
-            "buttons": [b["name"] for b in state.get("buttons", [])],
+            "buttons": _extract_button_names(state),
             "is_my_turn": bool(state.get("is_my_turn", False)),
         }
 
@@ -33,8 +39,8 @@ def generate_initial_ground_truth(detector):
     print(f"✅ 已生成初始標準答案檔：{GT_PATH}（共 {len(gt_records)} 幀，請人工核對確認）")
 
 
-def run_gt_evaluation(detector, inject_error=False):
-    """W11 Day 1 & Day 5：對照人工標準答案 JSON，輸出每張預測牌、預測按鈕、錯圖路徑與可重跑基準報告"""
+def run_gt_evaluation(detector, inject_error=False, inject_btn_error=False):
+    """W11 & W12 Day 1：對照人工標準答案，分開統計手牌誤認、漏讀按鈕（少辨識）與誤判按鈕（多辨識）"""
     if not os.path.exists(GT_PATH):
         print(f"❌ 找不到 {GT_PATH}，請先執行：python -m src.perception.evaluate --init-gt")
         return
@@ -42,6 +48,7 @@ def run_gt_evaluation(detector, inject_error=False):
     with open(GT_PATH, "r", encoding="utf-8") as f:
         gt_records = json.load(f)
 
+    # W11 驗收測試：故意篡改第一張圖的首張手牌
     if inject_error and gt_records:
         first_file = sorted(gt_records.keys())[0]
         if gt_records[first_file]["hand_cards"]:
@@ -50,15 +57,25 @@ def run_gt_evaluation(detector, inject_error=False):
             gt_records[first_file]["hand_cards"][0] = fake
             print(f"🧪 [W11 驗收測試] 已故意將 {first_file} 第 1 張答案從 '{orig}' 篡改為 '{fake}'\n")
 
+    # W12 Day 1 驗收測試：模擬畫面實際有 ['碰', '過']，測試系統是否能明確抓出「漏碰」
+    if inject_btn_error and gt_records:
+        first_file = sorted(gt_records.keys())[0]
+        gt_records[first_file]["buttons"] = ["碰", "過"]
+        print(f"🧪 [W12 Day 1 驗收測試] 已模擬 {first_file} 人工按鈕為 ['碰', '過']\n")
+
     total = len(gt_records)
     exact_match = 0
     first_error_reported = False
     per_frame_results = []
     error_image_paths = []
 
-    print("=" * 64)
-    print("🎯 開始執行 W11 視覺辨識可重跑基準評測 (Reproducible Benchmark)")
-    print("=" * 64)
+    total_missed_btns = 0
+    total_extra_btns = 0
+    wrong_hand_frames = 0
+
+    print("=" * 68)
+    print("🎯 開始執行 W12 Day 1 視覺辨識與按鈕集合差異評測")
+    print("=" * 68)
 
     for fname in sorted(gt_records.keys()):
         img_path = os.path.join(STREAM_DIR, fname)
@@ -69,7 +86,7 @@ def run_gt_evaluation(detector, inject_error=False):
 
         state = detector.detect_full_state(img, scan_secondary_rois=False)
         pred_cards = [c["name"] for c in state.get("hand_cards", [])]
-        pred_buttons = sorted([b["name"] for b in state.get("buttons", [])])
+        pred_buttons = sorted(_extract_button_names(state))
         pred_turn = bool(state.get("is_my_turn", False))
 
         gt = gt_records[fname]
@@ -77,7 +94,18 @@ def run_gt_evaluation(detector, inject_error=False):
         gt_buttons = sorted(gt["buttons"])
         gt_turn = bool(gt["is_my_turn"])
 
-        is_match = (pred_cards == gt_cards and pred_buttons == gt_buttons and pred_turn == gt_turn)
+        # W12 Day 1 核心：集合差集計算「少辨識（漏按鈕）」與「多辨識（假按鈕）」
+        gt_btn_set = set(gt_buttons)
+        pred_btn_set = set(pred_buttons)
+        missed_btns = sorted(list(gt_btn_set - pred_btn_set))
+        extra_btns = sorted(list(pred_btn_set - gt_btn_set))
+
+        if pred_cards != gt_cards:
+            wrong_hand_frames += 1
+        total_missed_btns += len(missed_btns)
+        total_extra_btns += len(extra_btns)
+
+        is_match = (pred_cards == gt_cards and not missed_btns and not extra_btns and pred_turn == gt_turn)
         if is_match:
             exact_match += 1
         else:
@@ -91,10 +119,12 @@ def run_gt_evaluation(detector, inject_error=False):
                         p_val = pred_cards[idx] if idx < len(pred_cards) else "<缺牌>"
                         g_val = gt_cards[idx] if idx < len(gt_cards) else "<多牌>"
                         if p_val != g_val:
-                            print(f"   👉 首個錯牌位置：手牌第 {idx + 1} 張 | 人工答案: '{g_val}' vs 系統預測: '{p_val}'")
+                            print(f"   👉 錯認手牌：第 {idx + 1} 張 | 人工答案: '{g_val}' vs 系統預測: '{p_val}'")
                             break
-                if pred_buttons != gt_buttons:
-                    print(f"   👉 按鈕不一致 | 人工答案: {gt_buttons} vs 系統預測: {pred_buttons}")
+                if missed_btns:
+                    print(f"   👉 少辨識按鈕（漏讀）：{missed_btns}（例如漏{''.join(missed_btns)}）")
+                if extra_btns:
+                    print(f"   👉 多辨識按鈕（誤報）：{extra_btns}")
                 if pred_turn != gt_turn:
                     print(f"   👉 輪次判斷不一致 | 人工答案: {gt_turn} vs 系統預測: {pred_turn}")
 
@@ -104,28 +134,35 @@ def run_gt_evaluation(detector, inject_error=False):
             "match": is_match,
             "pred_hand_cards": pred_cards,
             "pred_buttons": pred_buttons,
+            "missed_buttons": missed_btns,
+            "extra_buttons": extra_btns,
             "pred_is_my_turn": pred_turn,
         })
 
     pass_rate = (exact_match / total * 100) if total > 0 else 0
     out_report = {
-        "benchmark_version": "W11_D5_frozen_v1",
+        "benchmark_version": "W12_D1_button_diff_v1",
         "exact_match_count": exact_match,
         "total_frames": total,
         "pass_rate_pct": round(pass_rate, 2),
+        "summary": {
+            "wrong_hand_frames": wrong_hand_frames,
+            "total_missed_buttons": total_missed_btns,
+            "total_extra_buttons": total_extra_btns,
+        },
         "error_image_paths": error_image_paths,
         "predictions": per_frame_results,
     }
 
-    report_path = "data/ground_truth/w11_day5_benchmark_output.json"
+    report_path = "data/ground_truth/w12_day1_eval_output.json"
     with open(report_path, "w", encoding="utf-8") as f:
         json.dump(out_report, f, ensure_ascii=False, indent=2)
 
-    print("-" * 64)
-    print(f"📊 整手完全命中率：{exact_match}/{total} ({pass_rate:.1f}%)")
-    print(f"🖼️ 錯圖路徑清單   ：{error_image_paths if error_image_paths else '[] (無錯圖)'}")
-    print(f"📁 可重跑基準輸出 ：{report_path}")
-    print("=" * 64)
+    print("-" * 68)
+    print(f"📊 整手與按鈕完全命中率：{exact_match}/{total} ({pass_rate:.1f}%)")
+    print(f"📉 分類錯誤統計        ：錯認手牌 {wrong_hand_frames} 幀 | 少辨識按鈕 {total_missed_btns} 個 | 多辨識按鈕 {total_extra_btns} 個")
+    print(f"📁 詳細差異報告已存至  ：{report_path}")
+    print("=" * 68)
 
 
 def run_legacy_benchmark(detector):
@@ -192,6 +229,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="視覺辨識模組評測工具")
     parser.add_argument("--init-gt", action="store_true", help="生成 W11 初始標準答案 JSON 草稿")
     parser.add_argument("--inject-error", action="store_true", help="故意修改一個牌名以驗收錯誤定位功能")
+    parser.add_argument("--inject-btn-error", action="store_true", help="模擬漏碰以驗收 W12 Day 1 按鈕比對")
     parser.add_argument("--legacy", action="store_true", help="執行舊版 Week 5 test_*.png 評測")
     args = parser.parse_args()
 
@@ -201,4 +239,4 @@ if __name__ == "__main__":
     elif args.legacy:
         run_legacy_benchmark(det)
     else:
-        run_gt_evaluation(det, inject_error=args.inject_error)
+        run_gt_evaluation(det, inject_error=args.inject_error, inject_btn_error=args.inject_btn_error)

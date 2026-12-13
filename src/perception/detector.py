@@ -44,9 +44,13 @@ class MahjongDetector:
             self.cached_scale = current_scale
 
     def _detect_buttons(self, image, roi, button_keys, current_scale):
-        """比對原始按鈕模板，並用較大的取消模板補查漏判。"""
+        """比對原始按鈕模板，並用較大的取消模板補查漏判（先過濾無按鈕的純平滑牌桌背景）。"""
+        crop = image[roi['top']:roi['top'] + roi['height'], roi['left']:roi['left'] + roi['width']]
+        if crop.size == 0 or float(np.std(crop)) < 15.0:
+            return []
+
         buttons = match_templates_in_crop(
-            image, roi, self.small_templates_gray, self.templates, button_keys, 0.55, current_scale
+            image, roi, self.small_templates_gray, self.templates, button_keys, 0.72, current_scale
         )
         if not self.enlarged_pass_templates:
             return buttons
@@ -70,7 +74,7 @@ class MahjongDetector:
 
     def detect_turn_and_settlement(self, image, current_scale=0.4):
         img_h, img_w = image.shape[:2]
-        indicator_roi = {'top': int(img_h * 0.60), 'left': int(img_w * 0.42), 'width': int(img_w * 0.16), 'height': int(img_h * 0.08)}
+        indicator_roi = {'top': int(img_h * 0.60), 'left': int(img_w * 0.42), 'width': int(img_w * 0.16), 'height': int(img_h * 0.12)}
         crop_indicator = image[indicator_roi['top']:indicator_roi['top']+indicator_roi['height'], indicator_roi['left']:indicator_roi['left']+indicator_roi['width']]
 
         is_my_turn = False
@@ -114,7 +118,7 @@ class MahjongDetector:
         current_scale = calculate_dynamic_scale(img_h, self.base_scale, self.base_height)
         controls = self.detect_controls(image)
 
-        ROIS = {
+        ROI = {
             'hand': {'top': int(img_h * 0.68), 'left': 0, 'width': img_w, 'height': int(img_h * 0.32)},
             'flower': {'top': int(img_h * 0.45), 'left': 0, 'width': img_w, 'height': int(img_h * 0.55)},
             'river': {'top': int(img_h * 0.20), 'left': int(img_w * 0.20), 'width': int(img_w * 0.60), 'height': int(img_h * 0.45)},
@@ -123,16 +127,16 @@ class MahjongDetector:
 
         normal_card_keys = [k for k in self.templates.keys() if k.isdigit() and int(k) < 34]
         flower_card_keys = [k for k in self.templates.keys() if (k.isdigit() and 34 <= int(k) < 42) or str(k).startswith(('34', '35', '36', '37', '38', '39', '40', '41'))]
-        hand_cards = match_templates_in_crop(image, ROIS['hand'], self.small_templates_gray, self.templates, normal_card_keys, self.default_threshold, current_scale)
-        flower_cards = match_templates_in_crop(image, ROIS['flower'], self.small_templates_gray, self.templates, flower_card_keys, self.default_threshold, current_scale)
+        hand_cards = match_templates_in_crop(image, ROI['hand'], self.small_templates_gray, self.templates, normal_card_keys, self.default_threshold, current_scale)
+        flower_cards = match_templates_in_crop(image, ROI['flower'], self.small_templates_gray, self.templates, flower_card_keys, self.default_threshold, current_scale)
 
         verification = self.verifier.update(hand_cards)
         validity = self.verifier.validate_state(hand_cards, in_settlement=controls['in_settlement'])
 
         river_cards, melds = [], []
         if scan_secondary_rois:
-            river_cards = match_templates_in_crop(image, ROIS['river'], self.small_templates_gray, self.templates, normal_card_keys, self.default_threshold, current_scale)
-            melds = match_templates_in_crop(image, ROIS['melds'], self.small_templates_gray, self.templates, normal_card_keys, self.default_threshold, current_scale)
+            river_cards = match_templates_in_crop(image, ROI['river'], self.small_templates_gray, self.templates, normal_card_keys, self.default_threshold, current_scale)
+            melds = match_templates_in_crop(image, ROI['melds'], self.small_templates_gray, self.templates, normal_card_keys, self.default_threshold, current_scale)
 
         cost_time = (time.time() - start_time) * 1000
         return {
