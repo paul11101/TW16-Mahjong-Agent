@@ -41,9 +41,7 @@ data/processed/*.json
 
 # 執行時產生的 JSONL 事件紀錄（保留 logs/.gitkeep）
 logs/*.jsonl
-logs/*.checkpoint.json
-logs/*.game.json
-logs/*.batch.json
+logs/*.json
 logs/*.png
 logs/*.bak
 logs/*.txt

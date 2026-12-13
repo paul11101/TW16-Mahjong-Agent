@@ -32,6 +32,7 @@ from src.control.game_profile import DesktopWinds
 from src.control.game_runner import PHASE_MY_TURN, PHASE_REACTION, Snapshot
 from src.control.pipeline import EventIds, TurnResult, run_discard_turn, to_schema_action
 from src.control.turn_prep import prepare_turn
+from src.control.verifier import ActionVerifier
 from src.control.vision_adapter import (
     MIN_MELD_BUTTON_CONFIDENCE,
     boxes_from_buttons,
@@ -97,11 +98,20 @@ def make_vision_turns(
     """回傳 GameRunner 的 turn_fns。"""
     policy = policy or ActionPolicy(include_candidate_scores=False)
     shared: dict[str, Any] = {"last_win": None, "shots": 0, "unconfirmed_meld": False}
+    region_guard = getattr(verifier, "region_guard", None)
 
     def stop_on_unconfirmed_meld() -> TurnResult:
         """副露後暗牌未能確認時，暫停並要求重新從乾淨的牌局開始。"""
         controller.pause()
         return TurnResult(legal_count=0, error=ERR_STATE_MISMATCH)
+
+    def can_read_discard() -> bool:
+        """補驗證期間重查執行與前景狀態，沿用既有的視窗定位檢查。"""
+        return (
+            controller.is_running
+            and (foreground_check is None or foreground_check())
+            and (region_guard is None or region_guard())
+        )
 
     def discard_turn(snap: Snapshot) -> TurnResult:
         if shared["unconfirmed_meld"]:
@@ -167,11 +177,42 @@ def make_vision_turns(
                 log_info(logger, ids.next, game_id, "hand_refresh_reused",
                          tiles=len(tiles), meld_count=len(state.players[seat].melds))
 
+        def discard_confirmed(tile: int) -> bool:
+            """逾時時補讀暗牌，確認已交出回合且只少了一張選定的牌。"""
+            started = clock()
+            if not can_read_discard():
+                return False
+            frame = controller.capture()
+            if frame is None or frame.shape[:2] != (region.height, region.width):
+                return False
+
+            # 先拍下兩幀，再做模板比對，避免第二次擷取已經到了自己的下一輪。
+            sleep(retry_delay)
+            if not can_read_discard():
+                return False
+            next_frame = controller.capture()
+            if next_frame is None or next_frame.shape != frame.shape:
+                return False
+            confirmation = vision.checked_discard_hand_boxes(frame, next_frame)
+            if confirmation is None:
+                return False
+            after, hand_row_reused = confirmation
+            if any(box.confidence < max(0.6, min_confidence) for box in after):
+                return False
+            if Counter(box.tile for box in after) + Counter((tile,)) != Counter(tiles):
+                return False
+            if not can_read_discard():
+                return False
+            log_info(logger, ids.next, game_id, "vision_discard_confirmed",
+                     tile=tile, hand_count_before=len(tiles), hand_count_after=len(after),
+                     hand_row_reused=hand_row_reused, confirmation_ms=round((clock() - started) * 1000, 1))
+            return True
+
         return run_discard_turn(
             state, seat, mapper, region, controller,
             game_id=game_id, ids=ids, logger=logger, policy=policy,
             foreground_check=foreground_check, verifier=verifier, retry=retry,
-            desktop_winds=desktop_winds,
+            discard_confirmed=discard_confirmed, desktop_winds=desktop_winds,
         )
 
     def usable(state: dict, back: float):
@@ -362,13 +403,23 @@ def make_vision_turns(
         if chosen == "pass" and active_retry is not None:
             # 逾時後可以繼續驗證，舊座標可能已屬於下一個提示。
             active_retry = RetryPolicy(max_retries=0, grace_wait=active_retry.grace_wait)
+        verification_roi = None
+        if (
+            chosen == "pass" and isinstance(active_verifier, ActionVerifier)
+            and any(b.action != "pass" for b in boxes)
+        ):
+            # 下一個提示可能沿用「過」按鈕，連同已辨識的其他反應按鈕一起比對。
+            verification_roi = (
+                min(b.x for b in boxes), min(b.y for b in boxes),
+                max(b.x + b.w for b in boxes), max(b.y + b.h for b in boxes),
+            )
         receipt, planned = execute_action(
             action.id, action.tile, plan_fn, controller,
             game_id=game_id, decision_id=f"decision_{ids.next()}",
             schema_action=to_schema_action(action),
             next_event_id=ids.next, logger=logger,
             foreground_check=foreground_check, verifier=active_verifier,
-            retry=active_retry,
+            verification_roi=verification_roi, retry=active_retry,
             already_done=pass_prompt_advanced if chosen == "pass" and frame is not None else None,
         )
         if expected is not None and receipt.ui_action_executed:

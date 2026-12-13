@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, replace
+from functools import partial
 from typing import Any, Callable
 
 from src.common.events import EventSource, EventType, create_event, event_from_model
@@ -175,6 +176,7 @@ def run_discard_turn(
     verifier: Any | None = None,
     retry: Any | None = None,
     already_done: Callable[[], bool] | None = None,
+    discard_confirmed: Callable[[int], bool] | None = None,
     button_mapper: ButtonMapper | None = None,
     remaining_tiles_known: bool = True,
     desktop_winds: DesktopWinds | None = None,
@@ -185,6 +187,7 @@ def run_discard_turn(
     有傳：胡、槓只有「按鈕可點」才會成為候選；選到胡／槓時走按鈕點擊（多組槓會先點按鈕再選組合）。
     純截圖未辨識剩餘牌數時，傳 remaining_tiles_known=False，策略與日誌都記為未知。
     桌面入口可提供 desktop_winds，觀測與日誌會使用當局已確認的風位。
+    discard_confirmed 若有提供，只在出牌時以策略選定的牌種做逾時補驗證。
     """
     policy = policy or BaselinePolicy()
     hand = list(state.players[seat].hand)
@@ -229,12 +232,16 @@ def run_discard_turn(
     )
 
     if ActionType(decision.action.action) == ActionType.DISCARD:
+        tile = decision.action.tile
+        confirm_action = already_done
+        if discard_confirmed is not None and tile is not None:
+            confirm_action = partial(discard_confirmed, tile)
         receipt, plan = execute_discard(
             decision, mapper, region, controller,
             game_id=game_id, decision_id=decision_id, schema_action=selected_schema,
             next_event_id=ids.next, logger=logger, parent_event_id=decision_event_id,
             foreground_check=foreground_check, verifier=verifier, retry=retry,
-            already_done=already_done,
+            already_done=confirm_action,
         )
     else:
         def plan_fn() -> PlannedClicks:

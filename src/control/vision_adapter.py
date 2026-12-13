@@ -124,6 +124,11 @@ def _is_round_over(state: dict[str, Any]) -> bool:
     return bool(state.get("in_settlement") or "anim_round_draw" in (state.get("active_animations") or ()))
 
 
+def _discard_turn_has_ended(state: dict[str, Any]) -> bool:
+    """只接受已離開自己回合，且未進入動畫或結算的畫面。"""
+    return state.get("is_my_turn") is False and not state.get("is_animating") and not _is_round_over(state)
+
+
 def boxes_from_buttons(buttons: Sequence[dict[str, Any]], back: float = 1.0) -> list[ButtonBox]:
     """detector 的 action_buttons -> ButtonBox。detector 沒有「可不可點」資訊，一律視為可點。"""
     out: list[ButtonBox] = []
@@ -361,6 +366,29 @@ class DetectorVision:
         if needs_recapture(state) or state.get("is_animating") or state.get("in_settlement"):
             return None
         return boxes
+
+    def checked_discard_hand_boxes(
+        self, frame: np.ndarray, next_frame: np.ndarray,
+    ) -> tuple[list[TileBox], bool] | None:
+        """補驗證用。相同手牌列可用第二幀的控制狀態確認，不再重跑模板。"""
+        boxes = self.hand_boxes(frame)
+        state = self.last_state
+        validity = state.get("validity") or {}
+        if not _discard_turn_has_ended(state) or validity.get("need_recap") or validity.get("is_valid") is False:
+            return None
+        if (state.get("verification") or {}).get("is_stable") is True:
+            return boxes, False
+
+        detect_controls = getattr(self.detector, "detect_controls", None)
+        if detect_controls is None or validity.get("is_valid") is not True or next_frame.shape != frame.shape:
+            return None
+        rows = discard_hand_rows(boxes, frame.shape)
+        if rows is None or not np.array_equal(frame[rows], next_frame[rows]):
+            return None
+        image, _ = normalize_frame(next_frame, self.base_height)
+        if not _discard_turn_has_ended(detect_controls(image)):
+            return None
+        return boxes, True
 
     def discard_controls_change(self, frame: np.ndarray) -> str | None:
         """重驗新幀的操作條件。回傳阻擋沿用的原因，保留上一幀的手牌觀察。"""

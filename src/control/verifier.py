@@ -3,13 +3,13 @@
 企劃書：每次操作後必須重新觀察；畫面未確認變化就不繼續下一個動作。
 
 做法（不做牌面辨識，只比對畫面像素）：
-1. prepare(frame_point)：點擊前先擷取一張基準幀，並以點擊點為中心決定比對區域（ROI）。
+1. prepare(frame_point)：點擊前先擷取一張基準幀。預設以點擊點為中心，也可指定比對區域（ROI）。
 2. wait()：點擊後每隔 poll_interval 擷取一次，
    - ROI 內「變化像素比例」>= min_change_ratio -> 視為有變化；
    - 有變化之後，連續 stable_frames 幀與前一幀的差異 <= stable_ratio -> 視為穩定（動畫結束）。
    - 兩個條件都滿足 -> 驗證成功；timeout 前沒滿足 -> 失敗（ACTION_TIMEOUT / ACTION_NOT_STABLE）。
 
-只比對點擊點附近，是為了避免畫面其他地方的動畫或時鐘造成誤判。
+限制比對區域是為了避免畫面其他地方的動畫或時鐘造成誤判。
 門檻是初始值，需要用實機的 change_ratio 校正（runner 會印出）。
 
 兩種擷取模式：
@@ -160,25 +160,29 @@ class ActionVerifier:
             and self.roi_margin is not None
         )
 
-    def prepare(self, frame_point: Point) -> bool:
+    def prepare(self, frame_point: Point, *, roi: Roi | None = None) -> bool:
+        """擷取基準幀。指定的畫面範圍只用於這次點擊的驗證。"""
         if self.roi_mode:
-            return self._prepare_roi(frame_point)
+            return self._prepare_roi(frame_point, roi=roi)
 
         frame = self._capture_fn()
         if frame is None:
             return False
+        box = self._roi_for(frame.shape, frame_point, roi=roi)
+        if box is None and (roi is not None or self.roi_margin is not None):
+            return False
 
         self._capture_box = None
         self._baseline = np.array(frame, copy=True)
-        self._roi = self._roi_for(self._baseline.shape, frame_point)
+        self._roi = box
         return True
 
-    def _prepare_roi(self, frame_point: Point) -> bool:
+    def _prepare_roi(self, frame_point: Point, *, roi: Roi | None = None) -> bool:
         if self.region_guard is not None and not self.region_guard():
             return False  # 視窗已被移動／縮放：不點擊（執行器會要求停止）
 
         width, height = self.frame_size  # type: ignore[misc]
-        box = self._roi_for((height, width), frame_point)
+        box = self._roi_for((height, width), frame_point, roi=roi)
         if box is None:
             return False
 
@@ -191,14 +195,17 @@ class ActionVerifier:
         self._baseline = np.array(frame, copy=True)
         return True
 
-    def _roi_for(self, shape: tuple[int, ...], point: Point) -> Roi | None:
-        if self.roi_margin is None:
-            return None
-
+    def _roi_for(self, shape: tuple[int, ...], point: Point, *, roi: Roi | None = None) -> Roi | None:
+        if roi is None:
+            m = self.roi_margin
+            if m is None:
+                return None
+            x, y = point
+            roi = (x - m, y - m, x + m, y + m)
         height, width = shape[:2]
-        x, y = point
-        m = self.roi_margin
-        return max(0, x - m), max(0, y - m), min(width, x + m), min(height, y + m)
+        x0, y0, x1, y1 = roi
+        left, top, right, bottom = max(0, x0), max(0, y0), min(width, x1), min(height, y1)
+        return (left, top, right, bottom) if left < right and top < bottom else None
 
     def _next_frame(self) -> np.ndarray | None:
         if self._capture_box is not None:

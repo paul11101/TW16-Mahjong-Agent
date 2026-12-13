@@ -6,15 +6,18 @@
 
 import json
 
+import numpy as np
 import pytest
 
 from src.common.logger import AppLogger
 from src.common.schemas import ActionType
 from src.control.action_executor import RetryPolicy
 from src.control.game_runner import PHASE_OVER, PHASE_REACTION, PHASE_WAITING, Snapshot
+from src.control.verifier import ActionVerifier
 from src.control.vision_adapter import DetectorVision
 from src.control.vision_turns import pick_reaction_button
 from tests._runner import run_module
+from tests.helpers import FakeClock
 from tests.test_game_runner import make, result, seq, snap
 from tests.test_retry import FakeVerifier, bad, ok
 from tests.test_vision_turns import OVER, S16, build
@@ -162,6 +165,41 @@ def test_same_reaction_screen_repeated_does_not_hit_max_attempts():
 
     assert summary.finished and summary.reason == "game_over"
     assert summary.completed == 5 and summary.interventions == 0
+
+
+@pytest.mark.parametrize("roi_capture", [True, False], ids=["roi-capture", "full-capture"])
+@pytest.mark.parametrize("button_changed", [True, False], ids=["sibling-button", "outside-buttons"])
+def test_pass_verifies_changes_in_reaction_buttons(roi_capture, button_changed):
+    """「過」維持原樣時，旁邊的反應按鈕換了仍能確認。"""
+    before = np.zeros((100, 400, 3), dtype=np.uint8)
+    after = before.copy()
+    x = 250 if button_changed else 350
+    after[40:60, x:x + 30] = 255
+
+    def capture():
+        return after if mouse.clicks else before
+
+    def capture_roi(roi):
+        x0, y0, x1, y1 = roi
+        return capture()[y0:y1, x0:x1]
+
+    clock = FakeClock()
+    verifier = ActionVerifier(
+        capture, roi_margin=20, timeout=0.3, clock=clock, sleep=clock.sleep,
+        roi_capture_fn=capture_roi if roi_capture else None, frame_size=(400, 100),
+    )
+    mouse, turns, state, _ = setup(
+        btn("btn_peng", 250), btn("btn_pass", 300),
+        verifier=verifier, retry=RetryPolicy(max_retries=1, grace_wait=0.1),
+    )
+    outcome = react(turns, state)
+
+    assert mouse.clicks == [(320, 57)] and outcome.receipt.retry_count == 0
+    assert outcome.receipt.state_verified is button_changed
+    if button_changed:
+        assert len(verifier.history) == 1
+    else:
+        assert outcome.error == "ACTION_TIMEOUT"
 
 
 @pytest.mark.parametrize("new_prompt_after_grace", [False, True])

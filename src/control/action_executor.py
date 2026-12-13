@@ -62,7 +62,7 @@ from src.control.tile_mapper import (
     TileOutOfFrameError,
     UnsupportedActionError,
 )
-from src.control.verifier import VerifyResult
+from src.control.verifier import Roi, VerifyResult
 
 
 @dataclass(frozen=True)
@@ -139,6 +139,7 @@ def _guard_and_click(
     screen_point: Point,
     frame_point: Point,
     *,
+    verification_roi: Roi | None = None,
     prefix: str = "",
 ) -> _Refusal | None:
     """前景檢查 -> 擷取基準幀 -> 點擊。全部通過回傳 None；被拒絕回傳 _Refusal（沒有點擊）。
@@ -150,8 +151,13 @@ def _guard_and_click(
         # 企劃書：視窗不在前景 -> 停止操作並重定位
         return _Refusal(ERR_WINDOW_NOT_FOREGROUND, f"{prefix}目標視窗不在前景，已拒絕點擊", True)
 
-    if verifier is not None and not verifier.prepare(frame_point):
-        return _Refusal(ERR_CAPTURE_FAILED, f"{prefix}無法擷取畫面，已拒絕點擊", True)
+    if verifier is not None:
+        prepared = (
+            verifier.prepare(frame_point) if verification_roi is None
+            else verifier.prepare(frame_point, roi=verification_roi)
+        )
+        if not prepared:
+            return _Refusal(ERR_CAPTURE_FAILED, f"{prefix}無法擷取畫面，已拒絕點擊", True)
 
     if not controller.click(*screen_point):
         return _Refusal(
@@ -178,6 +184,7 @@ def execute_action(
     foreground_check: Callable[[], bool] | None = None,
     step_delay: float = 0.0,
     verifier: Any | None = None,
+    verification_roi: Roi | None = None,
     retry: RetryPolicy | None = None,
     already_done: Callable[[], bool] | None = None,
 ) -> ActionOutcome:
@@ -186,6 +193,7 @@ def execute_action(
     plan_fn 失敗時要拋 TileMappingError（含 ButtonMappingError）。
     step_delay：多步驟點擊之間等待的秒數；有 verifier 時不使用（改用畫面驗證）。
     verifier：src.control.verifier.Verifier（prepare / wait）；None 代表不驗證。
+    verification_roi：使用 ActionVerifier 時可指定畫面像素範圍，點擊座標與驗證範圍各自獨立。
     retry：RetryPolicy；None 代表不重試。需要 verifier 才會生效（沒有驗證就不知道要不要重試）。
     already_done：遊戲層級確認「這個動作其實已經生效了」（例如重新觀察牌桌，畫面指紋已改變）。
         像素驗證可能漏看（ROI 內剛好沒有明顯變化），這時重點會造成重複點擊；
@@ -249,7 +257,8 @@ def execute_action(
                 time.sleep(step_delay)
 
             refusal = _guard_and_click(
-                controller, verifier, foreground_check, point, plan.frame_points[index]
+                controller, verifier, foreground_check, point, plan.frame_points[index],
+                verification_roi=verification_roi,
             )
             if refusal is not None:
                 error_code, error_message = refusal.code, refusal.message
@@ -298,7 +307,7 @@ def execute_action(
                 # (c) 重點前重新檢查安全條件（與第一次點擊相同）
                 refusal = _guard_and_click(
                     controller, verifier, foreground_check, point, plan.frame_points[index],
-                    prefix="重試前，",
+                    verification_roi=verification_roi, prefix="重試前，",
                 )
                 if refusal is not None:
                     error_code, error_message = refusal.code, refusal.message
