@@ -1,22 +1,43 @@
 import json
-import torch
+from contextlib import ExitStack
 from pathlib import Path
+
+import torch
 from torch.utils.data import Dataset
+
 from .training_sample import TrainingSample
 
-# 將 JSONL 中的每筆教師決策對應到一個 PyTorch 資料集索引
+
+# 將單筆訓練樣本轉成 PyTorch 張量
+def _decode_sample(line: bytes) -> dict:
+    sample = TrainingSample.from_dict(json.loads(line.decode("utf-8")))
+    features = torch.tensor(sample.features, dtype=torch.float32)
+
+    # 避免轉成 float32 後發生數值溢位
+    if not torch.isfinite(features).all():
+        raise ValueError("features exceed float32 range")
+
+    return {
+        "game_id": sample.game_id,
+        "decision_id": sample.decision_id,
+        "features": features,
+        "action_mask": torch.tensor(sample.action_mask, dtype=torch.bool),
+        "action_index": torch.tensor(sample.action_index, dtype=torch.long),
+    }
+
+
+# 單一 JSONL 資料集
 class DecisionDataset(Dataset):
     def __init__(self, path: str | Path):
         self.path = Path(path).resolve()
         self.offsets: list[int] = []
 
-        # 只記每行開頭的位元組位置，取樣時才讀取該行的牌局資料
+        # 記錄每筆資料的位元組位置，取樣時才讀取內容
         offset = 0
         with self.path.open("rb") as stream:
             for line in stream:
                 self.offsets.append(offset)
                 offset += len(line)
-
 
         if not self.offsets:
             raise ValueError("dataset is empty")
@@ -25,36 +46,51 @@ class DecisionDataset(Dataset):
         return len(self.offsets)
 
     def __getitem__(self, index: int) -> dict:
-        # 單筆取樣沿用批次讀取，確保兩種方式回傳相同欄位
         return self.__getitems__([index])[0]
 
     def __getitems__(self, indices: list[int]) -> list[dict]:
-        # 每批只開檔一次，依 DataLoader 指定的順序讀取決策
         rows = []
         with self.path.open("rb") as stream:
             for index in indices:
                 stream.seek(self.offsets[index])
                 try:
-                    data = json.loads(stream.readline().decode("utf-8"))
-                    # 沿用訓練樣本的驗證，檢查格式版本與教師動作是否合法
-                    sample = TrainingSample.from_dict(data)
-                    features = torch.tensor(sample.features, dtype=torch.float32)
-
-                    # 原始數值即使有限，轉成 float32 後仍可能溢位
-                    if not torch.isfinite(features).all():
-                        raise ValueError("features exceed float32 range")
+                    rows.append(_decode_sample(stream.readline()))
                 except ValueError as error:
-                    # 將取樣索引換算成 JSONL 行號，方便定位錯誤資料
                     line = (index if index >= 0 else len(self) + index) + 1
                     raise ValueError(f"line {line}: {error}") from error
+        return rows
 
-                # 局號供後續依對局分組，遮罩標示合法動作，動作索引是教師答案
-                rows.append({
-                    "game_id": sample.game_id,
-                    "decision_id": sample.decision_id,
-                    "features": features,
-                    "action_mask": torch.tensor(sample.action_mask, dtype=torch.bool),
-                    "action_index": torch.tensor(sample.action_index, dtype=torch.long),
-                })
+
+# 支援跨分檔的訓練資料集
+class ShardDataset(Dataset):
+    def __init__(self, locations: list[tuple[Path, int, int]]):
+        # 位元組偏移從各分檔開頭算起，行號供讀取失敗時定位
+        self.locations = locations
+
+    def __len__(self) -> int:
+        return len(self.locations)
+
+    def __getitem__(self, index: int) -> dict:
+        return self.__getitems__([index])[0]
+
+    def __getitems__(self, indices: list[int]) -> list[dict]:
+        rows = []
+
+        # 同一批次共用已開啟的分檔，依洗牌順序讀取資料
+        with ExitStack() as stack:
+            streams = {}
+            for index in indices:
+                path, offset, line_no = self.locations[index]
+
+                if path not in streams:
+                    streams[path] = stack.enter_context(path.open("rb"))
+
+                stream = streams[path]
+                stream.seek(offset)
+
+                try:
+                    rows.append(_decode_sample(stream.readline()))
+                except ValueError as error:
+                    raise ValueError(f"{path}:{line_no} {error}") from error
 
         return rows

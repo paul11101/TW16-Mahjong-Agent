@@ -6,13 +6,14 @@ from hashlib import sha256
 from pathlib import Path
 from random import Random
 from time import perf_counter
+
 from torch.utils.data import Subset
 
 from .convert_batch import W11_TEACHER
-from .dataset_loader import DecisionDataset
+from .dataset_loader import DecisionDataset, ShardDataset
 from .generate_dataset import generate_records
 from .ruleset_validation import validate_ruleset_version
-from .training_sample import TrainingSample
+from .training_sample import SCHEMA_VERSION, TrainingSample
 
 @dataclass(frozen=True)
 class GameSplit:
@@ -88,6 +89,10 @@ W12_MANIFEST = ROOT / "configs/w12_shards.json"
 
 
 def build_w12_split(manifest: Path, targets=(100_000, 1_000_000)) -> dict:
+    return _scan_w12(manifest, targets)
+
+
+def _scan_w12(manifest: Path, targets, locations=None) -> dict:
     if not targets or any(type(n) is not int or n < 1 for n in targets):
         raise ValueError("訓練目標必須是正整數")
 
@@ -106,6 +111,7 @@ def build_w12_split(manifest: Path, targets=(100_000, 1_000_000)) -> dict:
         path = ROOT / shard["file"]
         digest = sha256()
         line_no = 0
+        offset = 0
 
         # 一次掃描同時驗證樣本、計算檔案雜湊及各牌山的決策數。
         with path.open("rb") as stream:
@@ -130,6 +136,10 @@ def build_w12_split(manifest: Path, targets=(100_000, 1_000_000)) -> dict:
                         raise ValueError(f"重複決策 {key}")
                     seen.add(key)
                     counts[seed] += 1
+                    if locations is not None:
+                        locations[seed].append((path, offset, line_no))
+                        offset += len(line)
+
                 except (TypeError, ValueError) as error:
                     raise ValueError(f"{path.name}:{line_no} {error}") from error
 
@@ -178,6 +188,63 @@ def build_w12_split(manifest: Path, targets=(100_000, 1_000_000)) -> dict:
         "scan_seconds": elapsed,
         "records_per_second": round(len(seen) / elapsed, 1),
     }
+
+
+@dataclass(frozen=True)
+class TrainingSplit:
+    train: ShardDataset
+    val: ShardDataset
+    source: dict
+    config: dict
+
+
+def load_w12_split(manifest: Path, group: str) -> TrainingSplit:
+    targets = {
+        "trial": 100000,
+        "100k": 100000,
+        "1m": 1000000,
+    }
+
+    if group not in targets:
+        raise ValueError(f"未知的 W12 組別:{group}")
+
+    target = targets[group]
+    locations = defaultdict(list)
+    plan = _scan_w12(manifest, (target,), locations)
+    selected = plan["train"][str(target)]
+
+    if group != "trial" and not selected["ready"]:
+        raise ValueError(f"{group} 訓練資料還差 {selected['missing']:,} 筆")
+
+    if not selected["records"]:
+        raise ValueError("沒有可用的訓練牌山")
+
+    def dataset(part: dict) -> ShardDataset:
+        return ShardDataset([row for seed in part["wall_seeds"] for row in locations[seed]])
+
+
+    parts = {
+        "train": selected,
+        "val": plan["val"],
+        "test": plan["test"],
+    }
+
+    source = {
+        "group": group,
+        "teacher": plan["teacher"],
+        "schema_version": SCHEMA_VERSION,
+        "shards": plan["shards"],
+        "wall_seeds": {key: part["wall_seeds"] for key, part in parts.items()},
+        "split_samples": {key: part["records"] for key, part in parts.items()},
+    }
+
+    # 測試牌山只記在來源資訊中，留待訓練完成後評測
+    return TrainingSplit(
+        train=dataset(selected),
+        val=dataset(plan["val"]),
+        source=source,
+        config=plan["training_config"],
+    )
 
 
 if __name__ == "__main__":
