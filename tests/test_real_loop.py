@@ -10,6 +10,7 @@ import pytest
 
 from src.control.capture import CaptureRegion, ScreenCapture
 from src.perception.detector import MahjongDetector
+from src.strategy.interfaces import Decision
 from test_interface import live_common, run_real_loop
 from tests.test_vision_turns import HAND, S16, S17, state
 
@@ -108,6 +109,88 @@ def test_timeout_saves_before_and_after_images(monkeypatch, tmp_path):
     after_image = cv2.imdecode(np.frombuffer(after.read_bytes(), dtype=np.uint8), decode)
     assert before_image.shape == after_image.shape == (100, 400, 3)
     assert not before_image.any() and after_image.any()
+
+
+@pytest.mark.parametrize("case", [
+    "expected", "paired", "paired_next_turn", "paired_hand_changed",
+    "different_tile", "still_own_turn", "unstable", "low_confidence",
+])
+def test_discard_timeout_confirms_only_the_expected_hand(monkeypatch, tmp_path, case):
+    """點擊附近未變時，只接受已交出回合且恰好少一張目標牌的穩定畫面。"""
+    before = state(HAND[:-1] + [0])
+    remaining = HAND[:-1] if case != "different_tile" else [0, *HAND[2:-1], 0]
+    after = {
+        **state(remaining, turn=case == "still_own_turn", low={0} if case == "low_confidence" else ()),
+        "validity": {"is_valid": True},
+        "verification": {"is_stable": case not in {"unstable", "paired", "paired_next_turn", "paired_hand_changed"}},
+    }
+    points = setup_loop(
+        monkeypatch, tmp_path, [before, before, after], "--max-steps", "1", "--full-verify",
+        "--verify-timeout", "0.01", "--grace", "0", "--pause-timeout", "0.01", "--poll", "0.005",
+    )
+
+    def decide(observation, legal):
+        """固定選擇最左側與摸牌位置都存在的一萬。"""
+        action = next(action for action in legal if action.tile == 0)
+        return Decision(action, 1.0, "discard the duplicate")
+
+    monkeypatch.setattr(run_real_loop, "ActionPolicy", lambda **_: SimpleNamespace(decide=decide))
+    detect_state = run_real_loop.MahjongDetector.detect_full_state
+    post_click_reads = 0
+
+    def detect(self, frame, scan_secondary_rois=False):
+        """讓第一張出牌後的新圖等待多幀確認。"""
+        nonlocal post_click_reads
+        data = detect_state(self, frame, scan_secondary_rois)
+        if len(points) == 2:
+            post_click_reads += 1
+            if case == "expected":
+                return {**data, "verification": {"is_stable": post_click_reads >= 2}}
+        return data
+
+    monkeypatch.setattr(run_real_loop.MahjongDetector, "detect_full_state", detect)
+    if case.startswith("paired"):
+        def controls(self, frame):
+            """第二幀獨立回報回合狀態，測到重新輪到自己時不得沿用。"""
+            return {"is_my_turn": case == "paired_next_turn", "is_animating": False, "in_settlement": False}
+        monkeypatch.setattr(run_real_loop.MahjongDetector, "detect_controls", controls, raising=False)
+    if case == "paired_hand_changed":
+        grab = live_common.AgentController.capture
+        post_click_captures = 0
+
+        def capture(self):
+            """在點擊區外、手牌列最右側交替顯示變化。"""
+            nonlocal post_click_captures
+            frame = grab(self)
+            if len(points) == 2:
+                post_click_captures += 1
+                if post_click_captures % 2 == 0:
+                    frame = frame.copy()
+                    frame[75, -1] = 255
+            return frame
+
+        monkeypatch.setattr(live_common.AgentController, "capture", capture)
+
+    assert run_real_loop.main() == 1
+    assert points == [(22, 82), (22, 82)], points
+
+    (record_path,) = tmp_path.glob("*.game.json")
+    game = json.loads(record_path.read_text(encoding="utf-8"))
+    (step,) = game["steps"]
+    assert step["action_id"] == "discard_0" and step["retry_count"] == 0
+    confirmed = case in {"expected", "paired"}
+    assert step["state_verified"] is confirmed, step
+    if confirmed:
+        assert game["summary"]["reason"] == "max_steps"
+        (event_path,) = tmp_path.glob("*.jsonl")
+        events = [json.loads(line) for line in event_path.read_text(encoding="utf-8").splitlines()]
+        (completed,) = (event for event in events if event["event_type"] == "action_completed")
+        phases = ["initial", "game_state"] if case == "paired" else ["initial", "grace", "game_state"]
+        assert [v["phase"] for v in completed["metadata"]["verification"]] == phases
+        assert post_click_reads == (1 if case == "paired" else 2)
+    else:
+        assert step["error"] == "ACTION_TIMEOUT"
+        assert game["summary"]["reason"] == "pause_timeout"
 
 
 def test_draw_banner_is_a_terminal_observation(monkeypatch, tmp_path):

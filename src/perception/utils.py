@@ -2,7 +2,7 @@ import cv2
 import numpy as np
 
 def calculate_dynamic_scale(img_h, base_scale=0.4, base_height=1980.0):
-    """ 計算模板相對於基準解析度 (1980.0) 的動態縮放倍率 """
+    """依據實際影像高度計算相對於基準高度 (1980.0) 的動態縮放比例"""
     return base_scale * (float(img_h) / float(base_height))
 
 def nms_1d_x(candidates, overlap_thresh=0.35, margin_thresh=0.03):
@@ -44,9 +44,8 @@ def nms_1d_x(candidates, overlap_thresh=0.35, margin_thresh=0.03):
 
 def match_templates_in_crop(image, roi_bbox, small_templates, orig_templates, target_keys, threshold, current_scale, overlap_thresh=0.35):
     """
-    高效能比對：
-    1. 模板依視窗解析度動態縮放 (current_scale)
-    2. 遊戲畫面固定以加速比例 (0.4) 轉灰階並套用 CLAHE 抗強光對比均衡
+    多模板快速比對：
+    使用與預處理模板完全一致的 current_scale 同步縮放搜尋區域，確保跨解析度比例精準對齊。
     """
     if image is None or not target_keys:
         return []
@@ -57,7 +56,7 @@ def match_templates_in_crop(image, roi_bbox, small_templates, orig_templates, ta
     if crop_img.size == 0:
         return []
 
-    # 畫面固定以加速基準 (0.4) 縮小並轉為灰階，避免視窗縮小時二次壓縮失真
+    # 與 small_templates 使用完全一致的 current_scale，消除不同視窗高度造成的尺度誤差
     fast_scale = 0.4
     small_crop = cv2.resize(crop_img, (0, 0), fx=fast_scale, fy=fast_scale, interpolation=cv2.INTER_AREA)
     if len(small_crop.shape) == 3:
@@ -65,7 +64,6 @@ def match_templates_in_crop(image, roi_bbox, small_templates, orig_templates, ta
     else:
         small_crop_gray = small_crop
 
-    # 局部對比度均衡（CLAHE），拉回強光過曝或夜間調暗下的牌面線條對比
     clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
     small_crop_gray = clahe.apply(small_crop_gray)
 

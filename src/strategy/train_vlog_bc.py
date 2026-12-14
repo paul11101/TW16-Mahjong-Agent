@@ -3,6 +3,12 @@ import math
 from pathlib import Path
 from tempfile import mkdtemp
 
+import json
+import os
+import sys
+from hashlib import sha256
+from time import perf_counter
+
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -10,7 +16,7 @@ from torch.utils.data import DataLoader
 
 from src.control.release import sha256_file
 from src.strategy.dataset_loader import DecisionDataset
-from src.strategy.dataset_split import split_v1_by_game
+from src.strategy.dataset_split import (W12_MANIFEST, load_w12_split, split_v1_by_game,)
 from src.strategy.freeze_dataset import DATA_DIR, DATA_FILE, VERSION
 from src.strategy.training_sample import SCHEMA_VERSION
 from src.strategy.vlog_executor import build_executor
@@ -187,8 +193,241 @@ def train_bc(
 
     return checkpoint
 
+# 完整寫入後再替換，避免訓練中斷造成存檔損壞
+def _save_checkpoint(path: Path, state: dict) -> None:
+    pending = path.with_suffix(".tmp")
+    try:
+        torch.save(state, pending)
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+def _restore_w12(path, split, config, model, optimizer, shuffle, device):
+    saved = torch.load(path, map_location="cpu", weights_only=True)
+
+    # 確認續訓使用相同的資料與訓練條件
+    if saved.get("source") != split.source:
+        raise ValueError("續訓資料不符，請核對組別、分檔雜湊及牌山")
+
+    if saved.get("config") != config or saved.get("model_version") != config["version"]:
+        raise ValueError("續訓設定不符，請核對模型、批量及訓練環境")
+
+    history = saved["history"]
+    if not history or saved["epoch"] != len(history) or history[-1]["epoch"] != saved["epoch"]:
+        raise ValueError("存檔輪次與歷程不符")
+
+    # 還原模型權重與 Adam 最佳化器狀態
+    model.load_state_dict(saved["model_state_dict"])
+    optimizer.load_state_dict(saved["optimizer_state_dict"])
+
+    # 還原模型取樣與資料洗牌的亂數狀態
+    torch.set_rng_state(saved["torch_rng"])
+    if device.type == "cuda":
+        torch.cuda.set_rng_state(saved["cuda_rng"], device)
+
+    shuffle.set_state(saved["shuffle_rng"])
+    return history, saved["carry"]
+
+
+def _train_w12(split, runs_dir, device, epochs, resume):
+    config = dict(split.config)
+    trial = split.source["group"] == "trial"
+
+    if trial:
+        config["updates"] = None
+
+    config["device"] = device.type
+    config["device_name"] = torch.cuda.get_device_name(device) if device.type == "cuda" else "CPU"
+    config["torch_version"] = str(torch.__version__)
+
+    print(f"訓練裝置：{device}（{config['device_name']}）", flush=True)
+
+    if config["optimizer"] != "Adam" or config["sampling"] != "shuffle_without_replacement_each_pass":
+        raise ValueError("不支援的最佳化器或取樣設定")
+
+    size = config["batch_size"]
+
+    # 模型初始化與資料洗牌使用獨立亂數狀態
+    torch.manual_seed(config["seed"])
+    shuffle = torch.Generator().manual_seed(config["seed"])
+
+    model = build_executor(config["version"]).to(device)
+    optimizer = torch.optim.Adam(model.parameters(), lr=config["lr"])
+
+    history = []
+    carry = torch.empty(0, dtype=torch.long)
+
+    # 模型初始化會消耗亂數，完成後才還原上一輪的亂數狀態
+    if resume is not None:
+        history, carry = _restore_w12(
+            resume, split, config, model, optimizer, shuffle, device
+        )
+
+    updates = sum(item["updates"] for item in history)
+    samples = sum(item["train"]["samples"] for item in history)
+
+    # 正式組依固定更新次數計算需要的訓練輪數
+    if not trial:
+        epochs = math.ceil(config["updates"] * size / len(split.train))
+
+    if len(history) >= epochs:
+        raise ValueError("已達訓練目標，試訓的 --epochs 代表總輪數")
+
+    runs_dir.mkdir(exist_ok=True, parents=True)
+    folder = Path(mkdtemp(
+        prefix=f"w12_{split.source['group']}_",
+        dir=runs_dir,
+    ))
+    checkpoint = folder / "last.pt"
+
+    print(
+        f"訓練筆數 {len(split.train):,}，"
+        f"驗證筆數 {len(split.val):,}，"
+        f"起始更新 {updates:,}"
+    )
+    print(f"存檔位置：{checkpoint.resolve()}", flush=True)
+
+    gpu = device.type == "cuda"
+    val_loader = DataLoader(
+        split.val, batch_size=size, pin_memory=gpu,
+    )
+
+    for epoch in range(len(history) + 1, epochs + 1):
+        order = torch.randperm(len(split.train), generator=shuffle)
+
+        if not trial:
+            # 將不足一個批次的資料接到下一輪
+            order = torch.cat((carry, order))
+            # 最後一輪只取達到更新目標所需的完整批次
+            batches = min(len(order) // size, config["updates"] - updates)
+            stop = batches * size
+            carry = order[stop:].clone() if epoch < epochs else order.new_empty(0)
+            order = order[:stop]
+
+        train_loader = DataLoader(
+            split.train,
+            batch_size=size,
+            sampler=order.tolist(),
+            pin_memory=gpu,
+        )
+
+        started = perf_counter()
+
+        # 沿用既有的合法動作遮罩與交叉熵訓練流程
+        train = run_epoch(model, train_loader, optimizer, device=device)
+        val = run_epoch(model, val_loader, device=device)
+
+        updates += len(train_loader)
+        samples += train["samples"]
+
+        history.append({
+            "epoch": epoch,
+            "updates": len(train_loader),
+            "train": train,
+            "val": val,
+            "order_sha256": sha256(order.numpy().tobytes()).hexdigest(),
+            "seconds": perf_counter() - started,
+        })
+
+        # 保存下一輪續訓所需的完整狀態
+        _save_checkpoint(checkpoint, {
+            "model_version": config["version"],
+            "epoch": epoch,
+            "history": history,
+            "config": config,
+            "source": split.source,
+            "updates": updates,
+            "samples": samples,
+            "model_state_dict": model.state_dict(),
+            "optimizer_state_dict": optimizer.state_dict(),
+            "torch_rng": torch.get_rng_state(),
+            "shuffle_rng": shuffle.get_state(),
+            "cuda_rng": torch.cuda.get_rng_state(device) if gpu else None,
+            "carry": carry,
+        })
+
+        print(
+            f"第 {epoch} 輪｜累計更新 {updates:,} 次｜"
+            f"累計讀取 {samples:,} 筆次｜"
+            f"訓練 loss {train['loss']:.4f}｜"
+            f"驗證 loss {val['loss']:.4f}｜"
+            f"驗證正確率 {val['accuracy']:.2%}",
+            flush=True,
+        )
+
+    # 輸出訓練設定、歷程與權重雜湊
+    report = {
+        "config": config,
+        "source": split.source,
+        "history": history,
+        "updates": updates,
+        "samples": samples,
+        "checkpoint_sha256": sha256_file(checkpoint),
+    }
+
+    output = folder / "training_summary.json"
+    with output.open("x", encoding="utf-8") as stream:
+        json.dump(report, stream, ensure_ascii=False, indent=2, allow_nan=False)
+
+    print(f"訓練報告：{output.resolve()}")
+    return checkpoint
+
+
+def train_w12(
+    manifest: Path,
+    runs_dir: Path,
+    *,
+    group: str = "trial",
+    epochs: int | None = None,
+    resume: Path | None = None,
+) -> Path:
+    if epochs is not None and (group != "trial" or type(epochs) is not int or epochs < 1):
+        raise ValueError("--epochs 僅供試訓使用，必須是正整數")
+
+    if resume is not None and not resume.is_file():
+        raise FileNotFoundError(resume)
+
+    # 固定 CUDA 矩陣運算設定，確保續訓結果可重現
+    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+
+    print(f"W12 {group}｜正在核對分檔與牌山…", flush=True)
+
+    split = load_w12_split(manifest, group)
+    device = training_device(split.config["device"])
+
+    previous = torch.get_deterministic_debug_mode()
+    try:
+        torch.use_deterministic_algorithms(True)
+        return _train_w12(split, Path(runs_dir), device, epochs or 2, resume)
+    finally:
+        torch.set_deterministic_debug_mode(previous)
+
+
+def _w12_main(argv: list[str]) -> None:
+    parser = argparse.ArgumentParser(description="W12 分檔 BC 訓練")
+    parser.add_argument("group", nargs="?", choices=("trial", "100k", "1m"), default="trial")
+    parser.add_argument("--manifest", type=Path, default=W12_MANIFEST)
+    parser.add_argument("--runs-dir", type=Path, default=DEFAULT_RUNS / "W12")
+    parser.add_argument("--epochs", type=int, help="試訓預期完成的總輪數")
+    parser.add_argument("--resume", type=Path, help="上次訓練的 last.pt")
+    args = parser.parse_args(argv)
+
+    path = train_w12(
+        args.manifest,
+        args.runs_dir,
+        group=args.group,
+        epochs=args.epochs,
+        resume=args.resume,
+    )
+    print(f"訓練結果已保存：{path.resolve()}")
+
 
 def main() -> None:
+    if sys.argv[1:2] == ["w12"]:
+        _w12_main(sys.argv[2:])
+        return
+    
     parser = argparse.ArgumentParser(description="台麻 VLOG 行為複製訓練")
     parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET)
     parser.add_argument("--runs-dir", type=Path, default=DEFAULT_RUNS)

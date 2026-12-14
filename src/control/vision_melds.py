@@ -56,6 +56,7 @@ def read_meld_prompt(data, back, seat, meld_count, min_confidence):
 
 def choose_single_meld(
     prompt, buttons, own_melds, policy, game_id, seat, *, desktop_winds: DesktopWinds = DesktopWinds(),
+    confirmed_kong: bool = False,
 ):
     """沿用規則與策略，只提供可見且無須再選組合的副露候選。"""
     observed_copies = prompt.hand.count(prompt.tile) + sum(
@@ -71,6 +72,9 @@ def choose_single_meld(
     choices = [
         action for action in legal
         if action.action == ActionType.PASS or (
+            confirmed_kong and "kong" in buttons and action.action == ActionType.KONG
+            and action.kong_type == "ming" and counts[ActionType.KONG] == 1
+        ) or (
             action.action in MELD_ACTIONS and action.action.value in buttons
             and counts[action.action] == 1
         )

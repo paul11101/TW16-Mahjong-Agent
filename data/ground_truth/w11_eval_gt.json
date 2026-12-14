@@ -18,7 +18,10 @@
       "32",
       "33"
     ],
-    "buttons": [],
+    "buttons": [
+      "btn_chi",
+      "btn_pass"
+    ],
     "is_my_turn": false
   },
   "frame_00010.png": {
@@ -40,7 +43,10 @@
       "32",
       "33"
     ],
-    "buttons": [],
+    "buttons": [
+      "btn_chi",
+      "btn_pass"
+    ],
     "is_my_turn": false
   },
   "frame_00011.png": {
@@ -53,7 +59,10 @@
       "26",
       "26"
     ],
-    "buttons": [],
+    "buttons": [
+      "btn_hu",
+      "btn_pass"
+    ],
     "is_my_turn": false
   },
   "frame_00012.png": {
@@ -76,7 +85,10 @@
       "15",
       "6"
     ],
-    "buttons": [],
+    "buttons": [
+      "btn_pass",
+      "btn_zimo"
+    ],
     "is_my_turn": true
   },
   "frame_00013.png": {
@@ -98,7 +110,10 @@
       "17",
       "27"
     ],
-    "buttons": [],
+    "buttons": [
+      "btn_gang",
+      "btn_pass"
+    ],
     "is_my_turn": false
   },
   "frame_0002.png": {
@@ -120,7 +135,10 @@
       "29",
       "33"
     ],
-    "buttons": [],
+    "buttons": [
+      "btn_pass",
+      "btn_peng"
+    ],
     "is_my_turn": false
   },
   "frame_0003.png": {
@@ -142,7 +160,10 @@
       "29",
       "33"
     ],
-    "buttons": [],
+    "buttons": [
+      "btn_pass",
+      "btn_peng"
+    ],
     "is_my_turn": false
   },
   "frame_0004.png": {
@@ -164,7 +185,10 @@
       "29",
       "33"
     ],
-    "buttons": [],
+    "buttons": [
+      "btn_pass",
+      "btn_peng"
+    ],
     "is_my_turn": false
   },
   "frame_0005.png": {
@@ -186,7 +210,10 @@
       "29",
       "33"
     ],
-    "buttons": [],
+    "buttons": [
+      "btn_pass",
+      "btn_peng"
+    ],
     "is_my_turn": false
   },
   "frame_0006.png": {
@@ -208,7 +235,10 @@
       "32",
       "33"
     ],
-    "buttons": [],
+    "buttons": [
+      "btn_pass",
+      "btn_peng"
+    ],
     "is_my_turn": false
   },
   "frame_0007.png": {
@@ -230,7 +260,10 @@
       "29",
       "30"
     ],
-    "buttons": [],
+    "buttons": [
+      "btn_chi",
+      "btn_pass"
+    ],
     "is_my_turn": false
   },
   "frame_0008.png": {
@@ -243,7 +276,9 @@
       "30",
       "30"
     ],
-    "buttons": [],
+    "buttons": [
+      "btn_ting"
+    ],
     "is_my_turn": false
   },
   "frame_0009.png": {
@@ -261,7 +296,10 @@
       "16",
       "17"
     ],
-    "buttons": [],
+    "buttons": [
+      "btn_chi",
+      "btn_pass"
+    ],
     "is_my_turn": false
   }
 }

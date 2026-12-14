@@ -8,7 +8,7 @@
 2. DetectorVision.checked_hand_boxes(frame)：出牌前重拍時，只交回可採用的牌框。
 3. VisionObserver.snapshot()：給 GameRunner 用的觀察器，階段由畫面推出
    （結算 -> over、動畫中 -> waiting、有輪到自己指示且手牌張數正確 -> my_turn、有按鈕 -> reaction）。
-   啟用 scan_reaction_target 時，沿用一般牌模板辨識吃、碰畫面的棄牌及來源。
+   啟用 scan_reaction_target 時，沿用一般牌模板辨識吃、碰、槓畫面的棄牌及來源。
 """
 
 from __future__ import annotations
@@ -124,8 +124,13 @@ def _is_round_over(state: dict[str, Any]) -> bool:
     return bool(state.get("in_settlement") or "anim_round_draw" in (state.get("active_animations") or ()))
 
 
+def _discard_turn_has_ended(state: dict[str, Any]) -> bool:
+    """只接受已離開自己回合，且未進入動畫或結算的畫面。"""
+    return state.get("is_my_turn") is False and not state.get("is_animating") and not _is_round_over(state)
+
+
 def boxes_from_buttons(buttons: Sequence[dict[str, Any]], back: float = 1.0) -> list[ButtonBox]:
-    """detector 的 action_buttons -> ButtonBox。detector 沒有「可不可點」資訊，一律視為可點。"""
+    """保留明確停用狀態。槓鈕缺少可點證據時仍保留其位置，但不允許點擊。"""
     out: list[ButtonBox] = []
     for item in buttons:
         action = button_action(item.get("name", ""))
@@ -135,7 +140,8 @@ def boxes_from_buttons(buttons: Sequence[dict[str, Any]], back: float = 1.0) -> 
             x, y, w, h = _scaled_bbox(item["bbox"], back)
         except (KeyError, TypeError, ValueError):
             continue
-        out.append(ButtonBox(action, x, y, w, h, enabled=True))
+        enabled = item.get("enabled", action != "kong") is True
+        out.append(ButtonBox(action, x, y, w, h, enabled=enabled))
     return out
 
 
@@ -245,14 +251,28 @@ class DetectorVision:
         self._reaction_templates: list[tuple[int, np.ndarray]] | None = None
         self._confirmed_meld_frame: ConfirmedMeldFrame | None = None
 
-    def detect(self, frame: np.ndarray) -> dict[str, Any]:
+    def detect(self, frame: np.ndarray, *, scan_melds: bool = False) -> dict[str, Any]:
+        """平時只讀操作區，槓後才額外辨識副露區。"""
         image, back = normalize_frame(frame, self.base_height)
-        state = self.detector.detect_full_state(image, scan_secondary_rois=self.scan_buttons) or {}
+        state = self.detector.detect_full_state(image, scan_secondary_rois=self.scan_buttons or scan_melds) or {}
+        # 部分尺寸正規化後會漏槓。原圖僅補提示，不能用模板分數推斷按鈕可點。
+        if self.scan_reaction_target and back != 1.0 and not scan_melds:
+            buttons = state.get("action_buttons", ())
+            kinds = {button_action(b.get("name", "")) for b in buttons}
+            native = getattr(self.detector, "detect_controls", None)
+            if native and "kong" not in kinds and (state.get("is_my_turn") or kinds.intersection({"pong", "pass"})):
+                extra = [
+                    {**b, "bbox": _scaled_bbox(b["bbox"], 1 / back)}
+                    for b in native(frame).get("action_buttons", ())
+                    if button_action(b.get("name", "")) == "kong" and "bbox" in b
+                ]
+                if extra:
+                    state = {**state, "action_buttons": [*buttons, *extra]}
         if (
             self.scan_reaction_target
             and not any(state.get(flag) for flag in ("is_my_turn", "is_animating", "in_settlement"))
             and any(
-                button_action(b.get("name", "")) in ("chi", "pong")
+                button_action(b.get("name", "")) in ("chi", "pong", "kong")
                 and b.get("confidence", 0.0) >= MIN_MELD_BUTTON_CONFIDENCE
                 for b in state.get("action_buttons", ())
             )
@@ -275,7 +295,7 @@ class DetectorVision:
         if any(state.get(flag) for flag in ("is_my_turn", "is_animating", "in_settlement")):
             return None
         if not any(
-            button_action(b.get("name", "")) in ("chi", "pong")
+            button_action(b.get("name", "")) in ("chi", "pong", "kong")
             and b.get("confidence", 0.0) >= MIN_MELD_BUTTON_CONFIDENCE
             for b in state.get("action_buttons", ())
         ):
@@ -361,6 +381,29 @@ class DetectorVision:
         if needs_recapture(state) or state.get("is_animating") or state.get("in_settlement"):
             return None
         return boxes
+
+    def checked_discard_hand_boxes(
+        self, frame: np.ndarray, next_frame: np.ndarray,
+    ) -> tuple[list[TileBox], bool] | None:
+        """補驗證用。相同手牌列可用第二幀的控制狀態確認，不再重跑模板。"""
+        boxes = self.hand_boxes(frame)
+        state = self.last_state
+        validity = state.get("validity") or {}
+        if not _discard_turn_has_ended(state) or validity.get("need_recap") or validity.get("is_valid") is False:
+            return None
+        if (state.get("verification") or {}).get("is_stable") is True:
+            return boxes, False
+
+        detect_controls = getattr(self.detector, "detect_controls", None)
+        if detect_controls is None or validity.get("is_valid") is not True or next_frame.shape != frame.shape:
+            return None
+        rows = discard_hand_rows(boxes, frame.shape)
+        if rows is None or not np.array_equal(frame[rows], next_frame[rows]):
+            return None
+        image, _ = normalize_frame(next_frame, self.base_height)
+        if not _discard_turn_has_ended(detect_controls(image)):
+            return None
+        return boxes, True
 
     def discard_controls_change(self, frame: np.ndarray) -> str | None:
         """重驗新幀的操作條件。回傳阻擋沿用的原因，保留上一幀的手牌觀察。"""
