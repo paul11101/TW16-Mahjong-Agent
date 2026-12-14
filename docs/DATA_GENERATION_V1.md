@@ -6,8 +6,10 @@
 
 - `DATA_GEN_VERSION`: `1.0.0`，由生成器與驗證器共用，並寫入每筆決策紀錄。
 - `RULESET_VERSION`: `1.0.0`，需與凍結的台麻規則一致。
+- 共用教師：`WeightedPolicyWrapper`，版本 `baseline_style_wrapper_v1`。可用 `--teacher-version` 或設定檔中的 `teacher_version` 指定；目前只接受此實作版本，避免 Manifest 標記與實際策略不符。
 - 對手池設定：[configs/opponent_pool_v1.json](../configs/opponent_pool_v1.json)。數值是相對抽樣權重，不要求加總為 1；每個座位各自依比例抽選。
 - 每局使用 `base_seed + 局序號` 作為種子，四個座位的風格由該局 seed 決定並記錄在 `game_metadata.bot_styles`。
+- 每次生成只使用一組對手池權重；權重及正規化後比例、實際每局風格陣容都記錄在 Manifest 與分檔 sidecar。不同教師版本或風格配比請指定不同輸出目錄，避免混用資料集。
 
 | 風格 | 對手池權重 | baseline | 向聽推進 | 吃偏好 | 碰偏好 | 槓偏好 | 保留字牌 | 保留安全牌 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -38,6 +40,8 @@ python .\scripts\validate_dataset.py --version
 ```
 
 若要重跑相同資料，保留相同的 generator 版本、規則版本、權重設定檔內容、局數、批次大小與 `base_seed`，並使用乾淨的輸出目錄。JSONL 會記錄每筆決策所用的規則／資料生成版本、seed、策略版本、Bot 風格、Observation、legal actions 與 action；每局最後一筆另含終局結算摘要。
+
+成功生成後，輸出目錄包含 `manifest.json` 及每個 JSONL 分片對應的 `.meta.json` sidecar。總 Manifest 和 sidecar 都記錄教師名稱／版本、風格權重及比例、seed 區間、完整局數、有效決策數、分檔 SHA-256 與首局索引。`first_game.file` 和 `first_game.line` 可直接定位第一筆資料；分檔的 SHA-256 是對原始 JSONL 位元組計算，並存放於 sidecar/Manifest，避免自我包含雜湊造成循環定義。JSONL 決策列的既有格式不變。
 
 ## 一致性驗證
 

@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -43,6 +44,63 @@ def test_batch_data_writes_game_shards_with_required_fields(tmp_path):
         } <= observation.keys()
         assert record["ruleset_version"]
         assert record["legal_actions"]
+
+
+def test_manifest_and_shard_metadata_are_traceable_and_index_first_game(tmp_path):
+    files = generate_batch_data(
+        2,
+        2,
+        701,
+        tmp_path,
+        opponent_pool=OpponentPool({"balanced": 3, "aggressive": 1}),
+        teacher_version="baseline_style_wrapper_v1",
+    )
+
+    manifest = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+    shard = manifest["shards"][0]
+    metadata_path = tmp_path / shard["metadata_file"]
+    shard_metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    records = [
+        json.loads(line)
+        for line in files[0].read_text(encoding="utf-8").splitlines()
+    ]
+    first_game = manifest["first_game"]
+    indexed_record = json.loads(
+        (tmp_path / first_game["file"])
+        .read_text(encoding="utf-8")
+        .splitlines()[first_game["line"] - 1]
+    )
+
+    assert manifest["teacher"] == {
+        "name": "WeightedPolicyWrapper",
+        "version": records[0]["strategy_version"],
+    }
+    assert manifest["style_weights"] == {"balanced": 3, "aggressive": 1}
+    assert manifest["style_proportions"] == {"balanced": 0.75, "aggressive": 0.25}
+    assert manifest["seed_range"] == {"start": 701, "end": 702}
+    assert manifest["complete_games"] == 2
+    assert manifest["effective_decisions"] == len(records)
+    assert shard["seed_range"] == {"start": 701, "end": 702}
+    assert shard["complete_games"] == 2
+    assert shard["effective_decisions"] == len(records)
+    assert shard["sha256"] == hashlib.sha256(files[0].read_bytes()).hexdigest()
+    assert shard_metadata["sha256"] == shard["sha256"]
+    assert shard_metadata["teacher"] == manifest["teacher"]
+    assert shard_metadata["style_weights"] == manifest["style_weights"]
+    assert indexed_record["game_id"] == first_game["game_id"]
+    assert indexed_record["base_seed"] == first_game["seed"]
+    assert first_game["line"] == 1
+
+
+def test_generation_rejects_a_teacher_version_not_implemented(tmp_path):
+    with pytest.raises(ValueError, match="unsupported teacher_version"):
+        generate_batch_data(
+            1,
+            1,
+            7,
+            tmp_path,
+            teacher_version="unknown",
+        )
 
 
 def test_json_config_and_validation(tmp_path):

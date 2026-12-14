@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import time
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,6 +27,9 @@ from src.strategy.interfaces import Decision, LegalActions, Observation
 from src.strategy.data_generation_version import DATA_GEN_VERSION
 from src.strategy.ruleset_validation import validate_ruleset_version
 from src.rules.weighted_policy import WeightedPolicyWrapper
+
+TEACHER_NAME = "WeightedPolicyWrapper"
+TEACHER_VERSION = WeightedPolicyWrapper.strategy_version
 
 
 def load_config(path: Path | None) -> dict:
@@ -46,6 +51,15 @@ def validate_nonnegative_int(name: str, value: object) -> int:
     if type(value) is not int or value < 0:
         raise ValueError(f"{name} must be a non-negative integer")
     return value
+
+
+def validate_teacher_version(value: object) -> str:
+    if value != TEACHER_VERSION:
+        raise ValueError(
+            f"unsupported teacher_version {value!r}; "
+            f"this generator supports {TEACHER_VERSION!r}"
+        )
+    return TEACHER_VERSION
 
 
 class BatchRecordingPolicy:
@@ -465,6 +479,122 @@ def validate_batch_integrity(
     )
 
 
+def _write_generation_manifest(
+    files: Sequence[Path],
+    output_dir: Path,
+    base_seed: int,
+    num_games: int,
+    opponent_weights: Mapping[str, float],
+    teacher_version: str,
+) -> dict:
+    teacher = {"name": TEACHER_NAME, "version": teacher_version}
+    weight_scale = max(
+        weight for weight in opponent_weights.values() if weight > 0
+    )
+    scaled_weight_total = sum(
+        weight / weight_scale
+        for weight in opponent_weights.values()
+        if weight > 0
+    )
+    style_proportions = {
+        style: (weight / weight_scale) / scaled_weight_total
+        for style, weight in opponent_weights.items()
+    }
+    shard_entries = []
+    total_decisions = 0
+
+    for path in files:
+        relative_path = path.relative_to(output_dir).as_posix()
+        digest = hashlib.sha256()
+        game_index = []
+        line_count = 0
+        completed_games = 0
+        lineups: Counter[tuple[str, ...]] = Counter()
+        current_game_id = None
+
+        with path.open("rb") as stream:
+            for line_number, raw_line in enumerate(stream, start=1):
+                digest.update(raw_line)
+                record = json.loads(raw_line.decode("utf-8"))
+                line_count += 1
+                game_id = record["game_id"]
+                if game_id != current_game_id:
+                    current_game_id = game_id
+                    game_metadata = record["game_metadata"]
+                    game_index.append({
+                        "game_id": game_id,
+                        "seed": record["base_seed"],
+                        "line": line_number,
+                        "record_index": line_count - 1,
+                    })
+                    lineups[tuple(game_metadata["bot_styles"])] += 1
+                if record["strategy_version"] != teacher_version:
+                    raise BatchIntegrityError(
+                        f"分檔教師版本不一致：{path}:{line_number}"
+                    )
+                terminal = record["game_metadata"].get("terminal")
+                if terminal is not None:
+                    completed_games += 1
+
+        seeds = [game["seed"] for game in game_index]
+        if not game_index:
+            raise BatchIntegrityError(f"分檔不可為空：{path}")
+        shard_entry = {
+            "file": relative_path,
+            "metadata_file": path.with_suffix(".meta.json").relative_to(
+                output_dir,
+            ).as_posix(),
+            "sha256": digest.hexdigest(),
+            "seed_range": {"start": min(seeds), "end": max(seeds)},
+            "complete_games": completed_games,
+            "effective_decisions": line_count,
+            "first_game": {
+                **game_index[0],
+                "file": relative_path,
+            },
+            "style_lineups": [
+                {"bot_styles": list(styles), "games": count}
+                for styles, count in sorted(lineups.items())
+            ],
+        }
+        shard_metadata = {
+            "teacher": teacher,
+            "style_weights": dict(opponent_weights),
+            "style_proportions": style_proportions,
+            **shard_entry,
+        }
+        metadata_path = path.with_suffix(".meta.json")
+        with metadata_path.open("x", encoding="utf-8", newline="\n") as stream:
+            json.dump(shard_metadata, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+
+        shard_entries.append(shard_entry)
+        total_decisions += line_count
+
+    if sum(entry["complete_games"] for entry in shard_entries) != num_games:
+        raise BatchIntegrityError("Manifest 完整局數與預期局數不符")
+    manifest = {
+        "schema_version": 1,
+        "data_gen_version": DATA_GEN_VERSION,
+        "teacher": teacher,
+        "style_weights": dict(opponent_weights),
+        "style_proportions": style_proportions,
+        "seed_range": {
+            "start": base_seed,
+            "end": base_seed + num_games - 1,
+        },
+        "complete_games": num_games,
+        "effective_decisions": total_decisions,
+        "first_game": shard_entries[0]["first_game"],
+        "shards": shard_entries,
+    }
+    manifest_path = output_dir / "manifest.json"
+    with manifest_path.open("x", encoding="utf-8", newline="\n") as stream:
+        json.dump(manifest, stream, ensure_ascii=False, indent=2)
+        stream.write("\n")
+    return manifest
+
+
 def generate_batch_data(
     num_games: int,
     batch_size: int,
@@ -473,11 +603,13 @@ def generate_batch_data(
     opponent_pool: OpponentPool | None = None,
     *,
     workers: int = 1,
+    teacher_version: str = TEACHER_VERSION,
 ) -> list[Path]:
     num_games = validate_positive_int("num_games", num_games)
     batch_size = validate_positive_int("batch_size", batch_size)
     base_seed = validate_nonnegative_int("base_seed", base_seed)
     workers = validate_positive_int("workers", workers)
+    teacher_version = validate_teacher_version(teacher_version)
 
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -523,6 +655,14 @@ def generate_batch_data(
         files,
         range(base_seed, base_seed + num_games),
     )
+    _write_generation_manifest(
+        files,
+        output_dir,
+        base_seed,
+        num_games,
+        weights,
+        teacher_version,
+    )
     return files
 
 
@@ -538,6 +678,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--opponent-pool-config",
         type=Path,
         help="JSON 對手權重設定檔（style: weight）",
+    )
+    parser.add_argument(
+        "--teacher-version",
+        help=f"共同教師版本（目前支援 {TEACHER_VERSION}）",
     )
     parser.add_argument("--num-games", "--num_games", dest="num_games", type=int)
     parser.add_argument("--batch-size", "--batch_size", dest="batch_size", type=int)
@@ -566,6 +710,11 @@ def main(argv: Iterable[str] | None = None) -> int:
     base_seed = args.base_seed if args.base_seed is not None else config.get("base_seed", 0)
     output_dir = args.output_dir if args.output_dir is not None else config.get("output_dir", "data/batch_vlog_bc")
     workers = args.workers if args.workers is not None else config.get("workers", 1)
+    teacher_version = (
+        args.teacher_version
+        if args.teacher_version is not None
+        else config.get("teacher_version", TEACHER_VERSION)
+    )
     opponent_weights = config.get("opponent_pool")
 
     try:
@@ -573,6 +722,7 @@ def main(argv: Iterable[str] | None = None) -> int:
         batch_size = validate_positive_int("batch_size", batch_size)
         base_seed = validate_nonnegative_int("base_seed", base_seed)
         workers = validate_positive_int("workers", workers)
+        teacher_version = validate_teacher_version(teacher_version)
         if args.opponent_pool_config is not None:
             opponent_weights = load_config(args.opponent_pool_config)
         if opponent_weights is not None and not isinstance(opponent_weights, dict):
@@ -600,6 +750,7 @@ def main(argv: Iterable[str] | None = None) -> int:
             Path(output_dir),
             opponent_pool=pool,
             workers=workers,
+            teacher_version=teacher_version,
         )
     except (OSError, ValueError, json.JSONDecodeError) as error:
         parser.exit(1, f"{error}\n")
@@ -608,6 +759,8 @@ def main(argv: Iterable[str] | None = None) -> int:
     print(f"輸出分片：{len(files)} 個 .jsonl 檔案")
     print(f"完整性檢查：通過（{num_games} 局，{workers} 個 worker）")
     print(f"資料生成版本：{DATA_GEN_VERSION}")
+    print(f"共同教師：{TEACHER_NAME} {teacher_version}")
+    print(f"Manifest：{(Path(output_dir) / 'manifest.json').resolve()}")
     return 0
 
 
