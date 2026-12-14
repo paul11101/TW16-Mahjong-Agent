@@ -21,6 +21,7 @@ htmlcov/
 models/*.pt
 models/*.pth
 models/*.onnx
+models/*.json
 
 # 訓練資料（通常很大）
 # 忽略資料集與產生的資料

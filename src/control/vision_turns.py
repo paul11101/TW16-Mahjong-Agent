@@ -11,7 +11,7 @@
     有「胡」按鈕 -> 點胡（遊戲只會在真的能胡時顯示）
     否則有「過」按鈕 -> 點過（不用等遊戲逾時）
     其他（只有吃／碰、沒有過）-> 略過，不點擊
-提供 own_melds 時，以畫面上的棄牌提示、規則與策略處理單一吃、碰。
+提供 own_melds 時處理單一吃、碰。提供單點操作保護時另支援可確認的槓。
 click_reactions=False 時略過反應按鈕。
 """
 
@@ -30,7 +30,8 @@ from src.control.errors import ERR_CAPTURE_FAILED, ERR_LOW_CONFIDENCE, ERR_STATE
 from src.control.event_log import log_info
 from src.control.game_profile import DesktopWinds
 from src.control.game_runner import PHASE_MY_TURN, PHASE_REACTION, Snapshot
-from src.control.pipeline import EventIds, TurnResult, run_discard_turn, to_schema_action
+from src.control.pipeline import EventIds, TurnResult, get_turn_rules_actions, run_discard_turn, to_schema_action
+from src.control.vision_kong import ExpectedKong, KongVerifier, confirmed_button, kong_buttons
 from src.control.turn_prep import prepare_turn
 from src.control.verifier import ActionVerifier
 from src.control.vision_adapter import (
@@ -94,11 +95,56 @@ def make_vision_turns(
     clock: Callable[[], float] = time.monotonic,
     discard_frame_unchanged: Callable[[Any], bool] | None = None,
     trace_discard_reuse: bool = False,
+    single_click: Callable | None = None,
 ) -> dict[str, Callable[[Snapshot], TurnResult]]:
     """回傳 GameRunner 的 turn_fns。"""
     policy = policy or ActionPolicy(include_candidate_scores=False)
     shared: dict[str, Any] = {"last_win": None, "shots": 0, "unconfirmed_meld": False}
     region_guard = getattr(verifier, "region_guard", None)
+    handle_kong = own_melds is not None and click_reactions and single_click is not None
+
+    def unclear_kong(reason):
+        """槓型或可操作狀態不明時不猜測，也不改點過牌。"""
+        log_info(logger, ids.next, game_id, "vision_kong_blocked", reason=reason)
+        controller.pause()
+        return TurnResult(legal_count=0, error=ERR_STATE_MISMATCH)
+
+    def perform_kong(decision, buttons, hand, source, count, decision_id, parent=None):
+        """三種槓共用單點、禁止重送和兩幀補牌驗證。"""
+        action = decision.action
+        expected = ExpectedKong.build(action, hand, own_melds, source)
+        check = KongVerifier(
+            expected, controller, vision, buttons.frame_size, len(expected.melds),
+            min_confidence=max(0.6, min_confidence), attempts=max(6, refresh_attempts),
+            poll_interval=retry_delay, sleep=sleep, clock=clock,
+            foreground_check=foreground_check, base_verifier=verifier,
+        )
+
+        def plan():
+            """已排除多組槓，只映射一個按鈕。"""
+            click = plan_reaction_click(decision, buttons, region)
+            return PlannedClicks(click.frame_points, click.screen_points, detail=click)
+
+        # 點擊或驗證途中若發生例外，也不可在恢復後重送。
+        shared["unconfirmed_meld"] = True
+        with single_click():
+            receipt, planned = execute_action(
+                action.id, action.tile, plan, controller, game_id=game_id, decision_id=decision_id,
+                schema_action=to_schema_action(action), next_event_id=ids.next, logger=logger,
+                parent_event_id=parent, foreground_check=foreground_check, verifier=check, retry=None,
+            )
+        if receipt.ui_action_executed and receipt.state_verified:
+            own_melds[:] = expected.melds
+            shared["unconfirmed_meld"] = False
+        elif not receipt.ui_action_executed:
+            shared["unconfirmed_meld"] = False
+        else:
+            controller.pause()
+        log_info(logger, ids.next, game_id, "vision_kong_result", action_id=action.id,
+                 kong_type=action.kong_type, replacement=check.replacement_tile,
+                 verified=receipt.state_verified, meld_count=len(own_melds), error=receipt.error_code)
+        return TurnResult(legal_count=count, decision=decision, receipt=receipt,
+                          plan=planned.detail if planned else None, error=receipt.error_code)
 
     def stop_on_unconfirmed_meld() -> TurnResult:
         """副露後暗牌未能確認時，暫停並要求重新從乾淨的牌局開始。"""
@@ -121,9 +167,19 @@ def make_vision_turns(
         tiles = [b.tile for b in boxes]
         state = desktop_winds.make_state(game_id, tiles, seat=seat)
         state.players[seat].melds = list(own_melds or ())
-
+        has_kong = handle_kong and bool(kong_buttons(data))
+        kong_mapper = None
+        if has_kong:
+            if not confirmed_button(data, usable(data, vision.last_back)) or any(
+                b.confidence < max(0.6, min_confidence) for b in boxes
+            ):
+                return unclear_kong("turn_button_unconfirmed")
+            options = [a for a in get_turn_rules_actions(state, seat) if a.action_type == ActionType.KONG]
+            if len(options) != 1 or options[0].kong_type not in ("an", "jia"):
+                return unclear_kong("turn_kong_ambiguous")
+            
         meld_hand_reused = snap.detail.get("meld_hand_reused", False)
-        if confirm and not meld_hand_reused:
+        if has_kong or (confirm and not meld_hand_reused):
             # 沿用前必須已通過多幀確認；仍由 prepare_turn 檢查牌種和張數。
             reuse_blocked_by = None
             if not data.get("is_my_turn"):
@@ -132,7 +188,7 @@ def make_vision_turns(
                 reuse_blocked_by = "hand_not_confirmed"
             elif not all(box.confidence >= max(0.6, min_confidence) for box in boxes):
                 reuse_blocked_by = "hand_confidence_below_threshold"
-            may_reuse = discard_frame_unchanged is not None and reuse_blocked_by is None
+            may_reuse = not has_kong and discard_frame_unchanged is not None and reuse_blocked_by is None
             reused = False
 
             def confirm_boxes(frame):
@@ -177,6 +233,21 @@ def make_vision_turns(
                 log_info(logger, ids.next, game_id, "hand_refresh_reused",
                          tiles=len(tiles), meld_count=len(state.players[seat].melds))
 
+        if has_kong:
+            fresh = vision.last_state
+            buttons = usable(fresh, vision.last_back)
+            if (not fresh.get("is_my_turn") or not confirmed_button(fresh, buttons)
+                    or any(b.confidence < max(0.6, min_confidence) for b in mapper.boxes)):
+                return unclear_kong("turn_prompt_changed")
+            kong_mapper = ButtonMapper(frame_size=mapper.frame_size)
+            kong_mapper.update([b for b in buttons if b.action == "kong"])
+        elif handle_kong and not meld_hand_reused and confirm and kong_buttons(vision.last_state):
+            return unclear_kong("turn_prompt_appeared")
+
+        def turn_kong(decision, count, decision_id, parent):
+            """交由共用流程執行自己回合的暗槓或加槓。"""
+            return perform_kong(decision, kong_mapper, tiles, seat, count, decision_id, parent)
+
         def discard_confirmed(tile: int) -> bool:
             """逾時時補讀暗牌，確認已交出回合且只少了一張選定的牌。"""
             started = clock()
@@ -213,6 +284,7 @@ def make_vision_turns(
             game_id=game_id, ids=ids, logger=logger, policy=policy,
             foreground_check=foreground_check, verifier=verifier, retry=retry,
             discard_confirmed=discard_confirmed, desktop_winds=desktop_winds,
+            button_mapper=kong_mapper, kong_handler=turn_kong if has_kong else None,
         )
 
     def usable(state: dict, back: float):
@@ -220,6 +292,8 @@ def make_vision_turns(
         width = (getattr(mapper, "frame_size", None) or (0, 0))[0]
         raw = []
         for b in state.get("action_buttons", []):
+            if b.get("enabled", True) is not True:
+                continue
             confidence = float(b.get("confidence", 0.0))
             kind = button_action(b.get("name", ""))
             if kind == "win" and confidence < min_win_confidence:
@@ -244,11 +318,15 @@ def make_vision_turns(
         if own_melds is not None:
             counts = Counter(box.action for box in boxes)
             visible_melds = {kind for kind in MELD_BUTTONS if counts[kind] == 1}
+            allow_kong = handle_kong and confirmed_button(data, boxes)
+            if allow_kong:
+                visible_melds.add("kong")
             if visible_melds:
                 prompt = read_meld_prompt(data, vision.last_back, seat, len(own_melds), min_confidence)
                 if prompt is not None:
                     decision = choose_single_meld(
                         prompt, visible_melds, own_melds, policy, game_id, seat, desktop_winds=desktop_winds,
+                        confirmed_kong=allow_kong,
                     )
                     if decision is not None and (decision.action.action != ActionType.PASS or chosen):
                         return decision, prompt
@@ -271,7 +349,7 @@ def make_vision_turns(
         data, back = observation
         target = data.get("reaction_target")
         actions = {box.action for box in usable(data, back)}
-        if target is None or "pass" not in actions or not actions & {"chi", "pong"}:
+        if target is None or "pass" not in actions or not actions & {"chi", "pong", "kong"}:
             return None
         return (target["tile"], target["player_id"]), actions
 
@@ -296,11 +374,22 @@ def make_vision_turns(
         except Exception:  # noqa: BLE001  除錯用，不能影響流程
             pass
 
+    def valid_ming(data, boxes):
+        """明槓必須有唯一按鈕、他家的棄牌及自己持有的三張相同牌。"""
+        if not confirmed_button(data, boxes):
+            return False
+        prompt = read_meld_prompt(data, vision.last_back, seat, len(own_melds), max(0.6, min_confidence))
+        return (prompt is not None and prompt.hand.count(prompt.tile) == 3
+                and not any(prompt.tile in m.tiles for m in own_melds))
+
     def reaction_turn(snap: Snapshot) -> TurnResult:
         if shared["unconfirmed_meld"]:
             return stop_on_unconfirmed_meld()
         data = snap.data or {}
         boxes = usable(data, vision.last_back)
+        has_kong = handle_kong and bool(kong_buttons(data))
+        if has_kong and not any(b.action == "win" for b in boxes) and not valid_ming(data, boxes):
+            return unclear_kong("reaction_button_or_target_unconfirmed")
         decision, prompt = choose(boxes, data) if click_reactions else (None, None)
         if decision is None:
             if click_reactions and data.get("action_buttons"):
@@ -319,7 +408,7 @@ def make_vision_turns(
         chosen = action.action.value
         is_meld = action.action in MELD_ACTIONS
         frame = None
-        if confirm or is_meld:
+        if confirm or is_meld or has_kong:
             # 多幀確認：重拍再辨識一次，按鈕還在才點（避開動畫、一閃而過的誤判）
             for attempt in range(refresh_attempts):
                 if attempt:
@@ -337,9 +426,15 @@ def make_vision_turns(
                          chosen=chosen, reason="recapture_requested")
                 return TurnResult(legal_count=0, error=ERR_LOW_CONFIDENCE)
             boxes = usable(data, vision.last_back)
+            if handle_kong and chosen != "win" and (
+                has_kong != bool(kong_buttons(data)) or (has_kong and not valid_ming(data, boxes))
+            ):
+                return unclear_kong("reaction_prompt_changed")
             fresh, fresh_prompt = choose(boxes, data)
             if fresh is None or fresh.action != action or fresh_prompt != prompt:
                 log_info(logger, ids.next, game_id, "vision_reaction_unconfirmed", chosen=chosen)
+                if has_kong:
+                    return unclear_kong("reaction_decision_changed")
                 return TurnResult(legal_count=0, skipped=True)
 
         log_info(
@@ -350,6 +445,9 @@ def make_vision_turns(
 
         button_mapper = ButtonMapper(frame_size=getattr(mapper, "frame_size", None))
         button_mapper.update(boxes)
+        if action.action == ActionType.KONG:
+            return perform_kong(decision, button_mapper, prompt.hand, prompt.player_id,
+                                len(boxes), f"decision_{ids.next()}")
         expected = ExpectedMeld.from_action(action, prompt) if is_meld else None
         active_verifier = verifier
         if expected is not None:

@@ -180,6 +180,7 @@ def run_discard_turn(
     button_mapper: ButtonMapper | None = None,
     remaining_tiles_known: bool = True,
     desktop_winds: DesktopWinds | None = None,
+    kong_handler: Callable[..., TurnResult] | None = None,
 ) -> TurnResult:
     """跑一次自己回合（出牌；有傳 button_mapper 時也支援自摸胡與槓）。失敗也會留下回執與 JSONL，不會直接拋錯。
 
@@ -230,6 +231,12 @@ def run_discard_turn(
         policy, observation, legal,
         game_id=game_id, ids=ids, legal_event_id=legal_event_id, logger=logger,
     )
+
+    # 桌面槓需單點及補牌驗證。測試網頁仍沿用原本的按鈕與選組流程。
+    if kong_handler is not None and decision.action.action == ActionType.KONG:
+        if decision.action not in legal:
+            raise ValueError("槓牌決策不在已確認的合法選項內")
+        return kong_handler(decision, len(legal), decision_id, decision_event_id)
 
     if ActionType(decision.action.action) == ActionType.DISCARD:
         tile = decision.action.tile

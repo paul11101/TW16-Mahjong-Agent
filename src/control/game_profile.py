@@ -87,8 +87,8 @@ def is_flower(tile: int) -> bool:
 def classify_hand(hand: Sequence[int], *, hand_size: int = 16, meld_count: int = 0) -> str:
     """依畫面上看到的手牌張數，判斷現在能不能出牌。
 
-    meld_count：自己已副露幾組（吃碰各減 3 張暗牌）。槓牌會多出一張補牌，
-    目前不處理，遇到槓請先人工確認（結果會是 incomplete，不會點擊）。
+    meld_count 為已確認的面子數。明槓、暗槓補牌後各算一組，加槓沿用原碰。
+    張數本身無法證明已補牌，槓牌由操作驗證器另行核對。
     """
     if any(is_flower(t) for t in hand):
         return HAND_HAS_FLOWER

@@ -10,7 +10,7 @@
     python -m test_interface.run_real_loop --delay 3 --auto-melds           # 從自己還沒有副露的牌局開始
 
 目前限制：
-- --auto-melds 支援可確認單一組合的吃、碰。
+- --auto-melds 支援可確認單一組合的吃、碰、槓。槓鈕可用性不明時暫停。
 - 點擊驗證逾時時，將最近一次觀察與暫停畫面存到日誌資料夾。
 - 熱鍵：Ctrl+Alt+P 暫停、Ctrl+Alt+R 繼續、Ctrl+Alt+S 停止；滑鼠移到螢幕左上角觸發 failsafe。
 """
@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -50,6 +51,17 @@ from test_interface.live_common import (
 )
 
 
+@contextmanager
+def single_button_click(mouse):
+    """按鈕一律單點，含自己回合的暗槓、加槓。離開後還原出牌次數。"""
+    previous = mouse.times
+    mouse.times = 1
+    try:
+        yield
+    finally:
+        mouse.times = previous
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="正式遊戲連續出牌")
     add_common_args(parser)
@@ -68,7 +80,7 @@ def build_parser() -> argparse.ArgumentParser:
     reactions.add_argument("--no-react", action="store_true", help="不點反應按鈕")
     reactions.add_argument(
         "--auto-melds", action="store_true",
-        help="依策略自動吃、碰（單一組合，從自己尚未副露時啟動）",
+        help="依策略自動吃、碰、槓（單一組合，從自己尚未副露時啟動，槓鈕須確認可點）",
     )
     parser.add_argument("--refresh-attempts", type=int, default=3)
     parser.add_argument("--max-steps", type=int, default=40, help="最多執行幾次動作（含反應）")
@@ -180,6 +192,7 @@ def main() -> int:
                 refresh_attempts=args.refresh_attempts,
                 click_reactions=not args.no_react,
                 own_melds=own_melds,
+                single_click=lambda: single_button_click(repeat_mouse),
                 debug_dir=args.log_dir,
                 discard_frame_unchanged=discard_frame_unchanged,
                 trace_discard_reuse=args.trace,
@@ -188,11 +201,8 @@ def main() -> int:
 
             def react_once(snap):
                 """反應按鈕一律單點，避免第二下落在剛變化的畫面。"""
-                repeat_mouse.times = 1
-                try:
+                with single_button_click(repeat_mouse):
                     return react(snap)
-                finally:
-                    repeat_mouse.times = args.clicks
 
             turns[PHASE_REACTION] = react_once
             tracer = make_tracer(args, game_id, controller.capture, policy)
