@@ -19,6 +19,7 @@
       "33"
     ],
     "buttons": [
+      "btn_chi",
       "btn_pass"
     ],
     "is_my_turn": false
@@ -43,6 +44,7 @@
       "33"
     ],
     "buttons": [
+      "btn_chi",
       "btn_pass"
     ],
     "is_my_turn": false
@@ -58,6 +60,7 @@
       "26"
     ],
     "buttons": [
+      "btn_hu",
       "btn_pass"
     ],
     "is_my_turn": false
@@ -83,7 +86,8 @@
       "6"
     ],
     "buttons": [
-      "btn_pass"
+      "btn_pass",
+      "btn_zimo"
     ],
     "is_my_turn": true
   },
@@ -107,8 +111,8 @@
       "27"
     ],
     "buttons": [
-      "btn_pass",
-      "btn_peng"
+      "btn_gang",
+      "btn_pass"
     ],
     "is_my_turn": false
   },
@@ -257,6 +261,7 @@
       "30"
     ],
     "buttons": [
+      "btn_chi",
       "btn_pass"
     ],
     "is_my_turn": false
@@ -292,6 +297,7 @@
       "17"
     ],
     "buttons": [
+      "btn_chi",
       "btn_pass"
     ],
     "is_my_turn": false

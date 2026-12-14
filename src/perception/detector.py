@@ -13,11 +13,11 @@ class MahjongDetector:
         self.templates = self.loader.load()
         self.verifier = MultiFrameVerifier(history_size=3, match_threshold=2)
 
-        # ⚡ 效能核心：灰階與縮放快取
+        # ⚡ 效能核心：灰階與多尺度縮放快取
         self.cached_scale = None
         self.small_templates_gray = {}
-        self.enlarged_pass_templates = {}
-        self.enlarged_pass_gray = {}
+        self.enlarged_btn_templates = {}
+        self.enlarged_btn_gray = {}
         self.base_height = 1980.0
         self.base_scale = 0.4
         self.clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
@@ -29,40 +29,75 @@ class MahjongDetector:
         return self.clahe.apply(gray)
 
     def _update_template_cache(self, current_scale):
-        """ 當解析度比例不變時，100% 重用記憶體快取，並預先轉為單通道灰階 """
+        """當解析度比例不變時，100% 重用記憶體快取，並預先建立按鈕多尺度快取。"""
         if self.cached_scale != current_scale:
             self.small_templates_gray = {
                 name: self._small_gray(template, current_scale)
                 for name, template in self.templates.items()
             }
-            # 2880x1575 日誌截圖中的取消按鈕比原模板大約 10%。
-            cancel = self.templates.get("btn_pass")
-            if cancel is not None:
-                large = cv2.resize(cancel, (0, 0), fx=1.1, fy=1.1, interpolation=cv2.INTER_LINEAR)
-                self.enlarged_pass_templates = {"btn_pass": large}
-                self.enlarged_pass_gray = {"btn_pass": self._small_gray(large, current_scale)}
+            self.enlarged_btn_templates = {}
+            self.enlarged_btn_gray = {}
+            for name, mult in [("btn_pass", 1.10), ("btn_chi", 1.15)]:
+                tpl = self.templates.get(name)
+                if tpl is not None:
+                    large = cv2.resize(tpl, (0, 0), fx=mult, fy=mult, interpolation=cv2.INTER_LINEAR)
+                    self.enlarged_btn_templates[name] = large
+                    self.enlarged_btn_gray[name] = self._small_gray(large, current_scale)
             self.cached_scale = current_scale
 
+    def _match_buttons_direct(self, small_crop_gray, roi, tpl_gray_dict, tpl_orig_dict, keys, threshold, current_scale):
+        """直接對單次縮放的按鈕區域執行模板匹配，避免二次縮放造成特徵模糊。"""
+        raw_results = []
+        x, y = roi['left'], roi['top']
+        for name in keys:
+            tpl_g = tpl_gray_dict.get(name)
+            if tpl_g is None:
+                continue
+            t_h, t_w = tpl_g.shape[:2]
+            if small_crop_gray.shape[0] < t_h or small_crop_gray.shape[1] < t_w:
+                continue
+
+            res = cv2.matchTemplate(small_crop_gray, tpl_g, cv2.TM_CCOEFF_NORMED)
+            loc = np.where(res >= threshold)
+            orig_h, orig_w = tpl_orig_dict[name].shape[:2]
+            for pt in zip(*loc[::-1]):
+                raw_results.append({
+                    'name': name,
+                    'bbox': (
+                        int(pt[0] / current_scale) + x,
+                        int(pt[1] / current_scale) + y,
+                        orig_w,
+                        orig_h,
+                    ),
+                    'confidence': float(res[pt[1], pt[0]]),
+                })
+        return nms_1d_x(raw_results, overlap_thresh=0.35)
+
     def _detect_buttons(self, image, roi, button_keys, current_scale):
-        """比對原始按鈕模板，並用較大的取消模板補查漏判（先過濾無按鈕的純平滑牌桌背景）。"""
+        """比對原始與放大按鈕模板（單次精準縮放，先過濾無按鈕的純平滑牌桌背景）。"""
         crop = image[roi['top']:roi['top'] + roi['height'], roi['left']:roi['left'] + roi['width']]
         if crop.size == 0 or float(np.std(crop)) < 15.0:
             return []
 
-        buttons = match_templates_in_crop(
-            image, roi, self.small_templates_gray, self.templates, button_keys, 0.72, current_scale
+        small_crop = cv2.resize(crop, (0, 0), fx=current_scale, fy=current_scale, interpolation=cv2.INTER_AREA)
+        gray = cv2.cvtColor(small_crop, cv2.COLOR_BGR2GRAY) if small_crop.ndim == 3 else small_crop
+        small_crop_gray = self.clahe.apply(gray)
+
+        buttons = self._match_buttons_direct(
+            small_crop_gray, roi, self.small_templates_gray, self.templates, button_keys, 0.72, current_scale
         )
-        if not self.enlarged_pass_templates:
-            return buttons
-        if any(b["name"] == "btn_pass" and b["confidence"] >= 0.75 for b in buttons):
-            return buttons
-        larger_matches = match_templates_in_crop(
-            image, roi, self.enlarged_pass_gray, self.enlarged_pass_templates,
-            ["btn_pass"], 0.75, current_scale,
-        )
-        if not larger_matches:
-            return buttons
-        return nms_1d_x([b for b in buttons if b["name"] != "btn_pass"] + larger_matches)
+        matched = {b["name"] for b in buttons if b["confidence"] >= 0.75}
+
+        for name, thresh in [("btn_pass", 0.75), ("btn_chi", 0.7765)]:
+            if name not in matched and name in self.enlarged_btn_templates:
+                larger = self._match_buttons_direct(
+                    small_crop_gray, roi, self.enlarged_btn_gray, self.enlarged_btn_templates,
+                    [name], thresh, current_scale,
+                )
+                if larger:
+                    buttons = nms_1d_x([b for b in buttons if b["name"] != name] + larger)
+
+        return buttons
 
     def detect_animation(self, image, anim_keys, threshold=0.70, current_scale=0.4):
         if not anim_keys:
@@ -94,8 +129,8 @@ class MahjongDetector:
         img_h, img_w = image.shape[:2]
         current_scale = calculate_dynamic_scale(img_h, self.base_scale, self.base_height)
         self._update_template_cache(current_scale)
-        buttons_roi = {'top': int(img_h * 0.50), 'left': int(img_w * 0.45),
-                       'width': int(img_w * 0.47), 'height': int(img_h * 0.38)}
+        buttons_roi = {'top': int(img_h * 0.45), 'left': int(img_w * 0.40),
+                       'width': int(img_w * 0.55), 'height': int(img_h * 0.45)}
         anim_keys = [k for k in self.templates if k.startswith('anim_')]
         button_keys = [k for k in self.templates if k.startswith('btn_')]
         is_animating, active_animations = self.detect_animation(image, anim_keys, threshold=0.70, current_scale=current_scale)

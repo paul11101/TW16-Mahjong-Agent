@@ -33,6 +33,7 @@
         "33"
       ],
       "pred_buttons": [
+        "btn_chi",
         "btn_pass"
       ],
       "missed_buttons": [],
@@ -62,6 +63,7 @@
         "33"
       ],
       "pred_buttons": [
+        "btn_chi",
         "btn_pass"
       ],
       "missed_buttons": [],
@@ -82,6 +84,7 @@
         "26"
       ],
       "pred_buttons": [
+        "btn_hu",
         "btn_pass"
       ],
       "missed_buttons": [],
@@ -112,7 +115,8 @@
         "6"
       ],
       "pred_buttons": [
-        "btn_pass"
+        "btn_pass",
+        "btn_zimo"
       ],
       "missed_buttons": [],
       "extra_buttons": [],
@@ -141,8 +145,8 @@
         "27"
       ],
       "pred_buttons": [
-        "btn_pass",
-        "btn_peng"
+        "btn_gang",
+        "btn_pass"
       ],
       "missed_buttons": [],
       "extra_buttons": [],
@@ -321,6 +325,7 @@
         "30"
       ],
       "pred_buttons": [
+        "btn_chi",
         "btn_pass"
       ],
       "missed_buttons": [],
@@ -366,6 +371,7 @@
         "17"
       ],
       "pred_buttons": [
+        "btn_chi",
         "btn_pass"
       ],
       "missed_buttons": [],
