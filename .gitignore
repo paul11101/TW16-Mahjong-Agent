@@ -29,6 +29,7 @@ data/*
 !data/**/
 !data/**/.gitkeep
 !data/**/README.md
+data/raw_million_shards/
 datasets/
 data/processed/hand_roi_debug.png
 data/processed/river_roi_debug.png

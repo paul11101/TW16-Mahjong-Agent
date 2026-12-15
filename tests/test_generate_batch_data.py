@@ -10,6 +10,7 @@ from scripts.generate_batch_data import (
     _atomic_write_json,
     continue_batch_data,
     generate_batch_data,
+    generate_batch_to_decisions,
     iter_game_records,
     load_config,
     main,
@@ -94,6 +95,72 @@ def test_manifest_and_shard_metadata_are_traceable_and_index_first_game(tmp_path
     assert indexed_record["game_id"] == first_game["game_id"]
     assert indexed_record["base_seed"] == first_game["seed"]
     assert first_game["line"] == 1
+
+
+def test_target_generation_stops_after_whole_game_and_reaches_unique_decisions(
+    tmp_path,
+):
+    target = 1
+    files, manifest = generate_batch_to_decisions(
+        target,
+        1,
+        735,
+        tmp_path / "million",
+        opponent_pool=OpponentPool({"balanced": 1}),
+    )
+
+    report = validate_batch_integrity(
+        files,
+        range(
+            manifest["seed_range"]["start"],
+            manifest["seed_range"]["end"] + 1,
+        ),
+    )
+    records = [
+        json.loads(line)
+        for path in files
+        for line in path.read_text(encoding="utf-8").splitlines()
+    ]
+
+    assert manifest["effective_decisions"] >= target
+    assert manifest["effective_decisions"] == report.records
+    assert manifest["complete_games"] == report.games == 1
+    assert all(record["game_metadata"].get("terminal") is None for record in records[:-1])
+    assert records[-1]["game_metadata"]["terminal"]["completed"] is True
+    assert manifest["shards"][0]["effective_decisions"] == len(records)
+
+
+def test_target_generation_requires_empty_output_and_one_worker(tmp_path):
+    output_dir = tmp_path / "existing"
+    output_dir.mkdir()
+    (output_dir / "keep.txt").write_text("unchanged", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="must be empty"):
+        generate_batch_to_decisions(1, 1, 736, output_dir)
+    with pytest.raises(ValueError, match="requires --workers 1"):
+        generate_batch_to_decisions(1, 1, 736, tmp_path / "parallel", workers=2)
+
+
+def test_target_generation_cli_records_reached_decision_total(tmp_path, capsys):
+    output_dir = tmp_path / "raw_million_shards"
+
+    assert main([
+        "--target-decisions",
+        "1",
+        "--batch-size",
+        "1",
+        "--base-seed",
+        "737",
+        "--output-dir",
+        str(output_dir),
+    ]) == 0
+
+    manifest = json.loads(
+        (output_dir / "manifest.json").read_text(encoding="utf-8")
+    )
+    assert manifest["effective_decisions"] >= 1
+    assert manifest["complete_games"] == 1
+    assert "唯一有效決策" in capsys.readouterr().out
 
 
 def test_generation_rejects_a_teacher_version_not_implemented(tmp_path):

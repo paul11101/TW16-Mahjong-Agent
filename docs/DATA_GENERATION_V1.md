@@ -41,6 +41,21 @@ python .\scripts\validate_dataset.py --version
 
 若要重跑相同資料，保留相同的 generator 版本、規則版本、權重設定檔內容、局數、批次大小與 `base_seed`，並使用乾淨的輸出目錄。JSONL 會記錄每筆決策所用的規則／資料生成版本、seed、策略版本、Bot 風格、Observation、legal actions 與 action；每局最後一筆另含終局結算摘要。
 
+### 依有效決策筆數生成
+
+要直接生成百萬筆有效決策，可改用 `--target-decisions`。生成器逐局統計唯一 `(game_id, decision_id)`；僅在整局完成後檢查目標，故會超收最後一整局而不會留下殘局。目標模式只接受空輸出目錄並要求單一 worker，確保在第一局達標處停止；未指定教師風格時使用預設風格配比。
+
+```powershell
+python .\scripts\generate_batch_data.py `
+  --target-decisions 1000000 `
+  --batch-size 100 `
+  --base-seed 20270000 `
+  --output-dir .\data\raw_million_shards `
+  --opponent-pool-config .\configs\opponent_pool_v1.json
+```
+
+完成後會再次驗證局號、seed、決策序號、動作合法性與終局結算；只有有效決策數達標才會寫入總 Manifest。`manifest.json` 的 `effective_decisions`、`complete_games` 和逐分檔 SHA-256／seed 區間均以通過驗證的輸出計算。目標模式使用 `--workers 1`；若需並行，請使用固定局數模式並再以 validator 清點。
+
 ### 從上一批續產
 
 以既有 `manifest.json` 為續產來源；目標是新舊合計的有效決策數。續產會先驗證清單中每個舊分檔的 SHA-256、教師版本、風格配比、局號、決策序號、seed 及完整結算，再從舊批次最大實際 seed 的下一個值開始分配新 seed。新分檔先在暫存目錄完整生成與驗證，移入續產子目錄後才以原子替換更新 Manifest；中斷時舊清單不會登記半成品。

@@ -14,7 +14,7 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Iterator, Mapping, Sequence
+from typing import Callable, Iterable, Iterator, Mapping, Sequence
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
@@ -269,12 +269,24 @@ def measure_simulation_performance(
 
 
 def _write_batch_partition(
-    num_games: int,
+    num_games: int | None,
     batch_size: int,
     base_seed: int,
     output_dir: str | Path,
     opponent_weights: Mapping[str, float] | None,
-) -> list[Path]:
+    target_decisions: int | None = None,
+    progress_callback: Callable[[int, int], None] | None = None,
+) -> tuple[list[Path], int]:
+    if (num_games is None) == (target_decisions is None):
+        raise ValueError("specify exactly one of num_games or target_decisions")
+    if num_games is not None:
+        num_games = validate_positive_int("num_games", num_games)
+    if target_decisions is not None:
+        target_decisions = validate_positive_int(
+            "target_decisions",
+            target_decisions,
+        )
+
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     config = RulesetConfig()
@@ -284,10 +296,18 @@ def _write_batch_partition(
     files: list[Path] = []
     batch_number = 0
     games_in_batch = 0
+    games_written = 0
+    decisions_written = 0
     stream = None
 
     try:
-        for game_number in range(num_games):
+        while (
+            (num_games is None or games_written < num_games)
+            and (
+                target_decisions is None
+                or decisions_written < target_decisions
+            )
+        ):
             if games_in_batch == 0:
                 batch_number += 1
                 path = output_dir / f"vlog_bc_batch_{batch_number:06d}.jsonl"
@@ -295,7 +315,7 @@ def _write_batch_partition(
                 files.append(path)
 
             records = _simulate_game_records(
-                base_seed + game_number,
+                base_seed + games_written,
                 config,
                 opponent_pool,
             )
@@ -307,7 +327,17 @@ def _write_batch_partition(
                     separators=(",", ":"),
                 ) + "\n")
 
+            games_written += 1
+            decisions_written += len(records)
             games_in_batch += 1
+            if progress_callback is not None and (
+                games_in_batch == batch_size
+                or (
+                    target_decisions is not None
+                    and decisions_written >= target_decisions
+                )
+            ):
+                progress_callback(games_written, decisions_written)
             if games_in_batch == batch_size:
                 stream.close()
                 stream = None
@@ -316,7 +346,7 @@ def _write_batch_partition(
         if stream is not None:
             stream.close()
 
-    return files
+    return files, games_written
 
 
 def _write_batch_partition_worker(
@@ -325,7 +355,7 @@ def _write_batch_partition_worker(
     base_seed: int,
     output_dir: str,
     opponent_weights: Mapping[str, float] | None,
-) -> list[Path]:
+) -> tuple[list[Path], int]:
     return _write_batch_partition(
         num_games,
         batch_size,
@@ -971,8 +1001,8 @@ def continue_batch_data(
             shutil.rmtree(batch_folder)
 
 
-def generate_batch_data(
-    num_games: int,
+def _generate_batch(
+    num_games: int | None,
     batch_size: int,
     base_seed: int,
     output_dir: str | Path,
@@ -980,29 +1010,55 @@ def generate_batch_data(
     *,
     workers: int = 1,
     teacher_version: str = TEACHER_VERSION,
-) -> list[Path]:
-    num_games = validate_positive_int("num_games", num_games)
+    target_decisions: int | None = None,
+    progress_callback: Callable[[int, int], None] | None = None,
+) -> tuple[list[Path], dict]:
+    if (num_games is None) == (target_decisions is None):
+        raise ValueError("specify exactly one of num_games or target_decisions")
+    if num_games is not None:
+        num_games = validate_positive_int("num_games", num_games)
+    if target_decisions is not None:
+        target_decisions = validate_positive_int(
+            "target_decisions",
+            target_decisions,
+        )
     batch_size = validate_positive_int("batch_size", batch_size)
     base_seed = validate_nonnegative_int("base_seed", base_seed)
     workers = validate_positive_int("workers", workers)
     teacher_version = validate_teacher_version(teacher_version)
+    if target_decisions is not None and workers != 1:
+        raise ValueError(
+            "target-based generation requires --workers 1 so it stops "
+            "after the first complete game that reaches the target"
+        )
 
     output_dir = Path(output_dir)
+    if target_decisions is not None and output_dir.exists():
+        if not output_dir.is_dir():
+            raise ValueError("target generation output_dir must be a directory")
+        if any(output_dir.iterdir()):
+            raise ValueError(
+                "target generation output_dir must be empty to avoid mixing datasets"
+            )
     output_dir.mkdir(parents=True, exist_ok=True)
     opponent_pool = opponent_pool or OpponentPool()
     weights = dict(opponent_pool.weights)
     generation_started_at = time.perf_counter()
     files: list[Path] = []
-    worker_count = min(workers, num_games)
+    completed_games = 0
+    worker_count = min(workers, num_games) if num_games is not None else 1
     if worker_count == 1:
-        files = _write_batch_partition(
+        files, completed_games = _write_batch_partition(
             num_games,
             batch_size,
             base_seed,
             output_dir,
             weights,
+            target_decisions,
+            progress_callback,
         )
     else:
+        assert num_games is not None
         base_games, remainder = divmod(num_games, worker_count)
         partitions = []
         next_seed = base_seed
@@ -1026,22 +1082,82 @@ def generate_batch_data(
                 for partition in partitions
             ]
             for future in futures:
-                files.extend(future.result())
+                partition_files, partition_games = future.result()
+                files.extend(partition_files)
+                completed_games += partition_games
 
-    validate_batch_integrity(
+    integrity = validate_batch_integrity(
         files,
-        range(base_seed, base_seed + num_games),
+        range(base_seed, base_seed + completed_games),
     )
-    _write_generation_manifest(
+    if num_games is not None and completed_games != num_games:
+        raise BatchIntegrityError(
+            f"generated {completed_games} of {num_games} requested games"
+        )
+    if (
+        target_decisions is not None
+        and integrity.records < target_decisions
+    ):
+        raise BatchIntegrityError(
+            "unique effective decisions did not reach target: "
+            f"{integrity.records} < {target_decisions}"
+        )
+    manifest = _write_generation_manifest(
         files,
         output_dir,
         base_seed,
-        num_games,
+        completed_games,
         weights,
         teacher_version,
         generation_started_at,
     )
+    return files, manifest
+
+
+def generate_batch_data(
+    num_games: int,
+    batch_size: int,
+    base_seed: int,
+    output_dir: str | Path,
+    opponent_pool: OpponentPool | None = None,
+    *,
+    workers: int = 1,
+    teacher_version: str = TEACHER_VERSION,
+) -> list[Path]:
+    files, _ = _generate_batch(
+        num_games,
+        batch_size,
+        base_seed,
+        output_dir,
+        opponent_pool,
+        workers=workers,
+        teacher_version=teacher_version,
+    )
     return files
+
+
+def generate_batch_to_decisions(
+    target_decisions: int,
+    batch_size: int,
+    base_seed: int,
+    output_dir: str | Path,
+    opponent_pool: OpponentPool | None = None,
+    *,
+    workers: int = 1,
+    teacher_version: str = TEACHER_VERSION,
+    progress_callback: Callable[[int, int], None] | None = None,
+) -> tuple[list[Path], dict]:
+    return _generate_batch(
+        None,
+        batch_size,
+        base_seed,
+        output_dir,
+        opponent_pool,
+        workers=workers,
+        teacher_version=teacher_version,
+        target_decisions=target_decisions,
+        progress_callback=progress_callback,
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1062,6 +1178,14 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"共同教師版本（目前支援 {TEACHER_VERSION}）",
     )
     parser.add_argument("--num-games", "--num_games", dest="num_games", type=int)
+    parser.add_argument(
+        "--target-decisions",
+        type=int,
+        help=(
+            "按完整牌局持續生成，直到唯一有效決策筆數達標；"
+            "此模式要求 --workers 1"
+        ),
+    )
     parser.add_argument("--batch-size", "--batch_size", dest="batch_size", type=int)
     parser.add_argument("--base-seed", "--base_seed", dest="base_seed", type=int)
     parser.add_argument("--output-dir", "--output_dir", dest="output_dir", type=Path)
@@ -1094,6 +1218,91 @@ def main(argv: Iterable[str] | None = None) -> int:
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     config = load_config(args.config)
+    configured_target = config.get("target_decisions")
+    if args.target_decisions is not None or configured_target is not None:
+        try:
+            if args.continue_from is not None:
+                raise ValueError(
+                    "--target-decisions cannot be combined with --continue-from; "
+                    "use --continue-to-decisions for continuation"
+                )
+            if args.num_games is not None or "num_games" in config:
+                raise ValueError(
+                    "--target-decisions cannot be combined with --num-games"
+                )
+            if args.benchmark:
+                raise ValueError("--benchmark cannot be combined with --target-decisions")
+            target_decisions = (
+                args.target_decisions
+                if args.target_decisions is not None
+                else configured_target
+            )
+            batch_size = (
+                args.batch_size
+                if args.batch_size is not None
+                else config.get("batch_size", 10)
+            )
+            base_seed = (
+                args.base_seed
+                if args.base_seed is not None
+                else config.get("base_seed", 0)
+            )
+            output_dir = (
+                args.output_dir
+                if args.output_dir is not None
+                else config.get("output_dir", "data/raw_million_shards")
+            )
+            workers = (
+                args.workers
+                if args.workers is not None
+                else config.get("workers", 1)
+            )
+            teacher_version = (
+                args.teacher_version
+                if args.teacher_version is not None
+                else config.get("teacher_version", TEACHER_VERSION)
+            )
+            opponent_weights = config.get("opponent_pool")
+            if args.opponent_pool_config is not None:
+                opponent_weights = load_config(args.opponent_pool_config)
+            if opponent_weights is not None and not isinstance(opponent_weights, dict):
+                raise ValueError("opponent_pool must be a JSON object of style weights")
+            pool = OpponentPool(opponent_weights)
+
+            def report_target_progress(games: int, decisions: int) -> None:
+                print(
+                    f"生成進度：{decisions:,} / {target_decisions:,} 筆有效決策"
+                    f"（{games:,} 局）",
+                    flush=True,
+                )
+
+            files, manifest = generate_batch_to_decisions(
+                target_decisions,
+                batch_size,
+                base_seed,
+                Path(output_dir),
+                opponent_pool=pool,
+                workers=workers,
+                teacher_version=teacher_version,
+                progress_callback=report_target_progress,
+            )
+        except (OSError, ValueError, BatchIntegrityError, json.JSONDecodeError) as error:
+            parser.exit(1, f"{error}\n")
+
+        print(
+            f"已產生 {manifest['complete_games']:,} 局、"
+            f"{manifest['effective_decisions']:,} 筆唯一有效決策："
+            f"{Path(output_dir).resolve()}"
+        )
+        print(
+            f"目標 {target_decisions:,} 筆；"
+            f"完整局補足超收 {manifest['effective_decisions'] - target_decisions:,} 筆"
+        )
+        print(f"輸出分片：{len(files)} 個 .jsonl 檔案")
+        print(f"共同教師：{TEACHER_NAME} {manifest['teacher']['version']}")
+        print(f"Manifest：{(Path(output_dir) / 'manifest.json').resolve()}")
+        return 0
+
     if args.continue_from is not None:
         try:
             batch_size = (
