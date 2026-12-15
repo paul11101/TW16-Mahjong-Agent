@@ -87,6 +87,19 @@ python .\scripts\validate_dataset.py .\data\batch_vlog_bc_v1 `
 4. 每局紀錄連續且 `decision_id` 由 0 遞增；終局摘要只在最後一筆，決策數、WIN 座位、四家分數與結算資料一致。
 5. JSONL 每列均可作為 UTF-8 JSON 讀取，並符合欄位與型別規範。
 
+### 教師重播抽樣
+
+對新增分檔抽樣重新跑相同四家風格教師與 Rules 引擎，逐步比較實選動作，並核對終局四家分數：
+
+```powershell
+python .\scripts\validate_dataset.py .\data\batch_vlog_bc_v1 `
+  --teacher-version baseline_style_wrapper_v1 `
+  --replay-sample-games 20 `
+  --replay-seed 20261215
+```
+
+`--replay-seed` 固定抽樣結果以便重現。首個不一致會停止該局重播，輸出 `[隔離檔]`、分檔路徑、局號、seed、0 起算的出錯步號及差異；若差異在分數，步號指終局決策。該檔會列入 `ReplayVerificationReport.quarantined_files`，CLI 回傳非零狀態碼，來源 JSONL 不會被改寫。
+
 ## JSONL 紀錄範例
 
 以下為單筆紀錄形狀範例；實際資料每局會有多筆決策，只有最後一筆包含 `game_metadata.terminal`。

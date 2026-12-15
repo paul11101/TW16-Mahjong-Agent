@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import random
 import sys
 from collections import Counter
 from dataclasses import dataclass, fields
@@ -120,6 +121,29 @@ class ValidationReport:
         if self.effective_decisions_per_hour is None:
             return None
         return self.remaining_decisions / self.effective_decisions_per_hour
+
+
+@dataclass(frozen=True)
+class ReplayVerificationIssue:
+    shard: Path
+    game_id: str
+    seed: int
+    step: int
+    category: str
+    message: str
+    expected: object = None
+    actual: object = None
+
+
+@dataclass(frozen=True)
+class ReplayVerificationReport:
+    sampled_games: int
+    verified_games: int
+    issues: tuple[ReplayVerificationIssue, ...]
+
+    @property
+    def quarantined_files(self) -> tuple[Path, ...]:
+        return tuple(dict.fromkeys(issue.shard for issue in self.issues))
 
 
 class RecordError(ValueError):
@@ -948,6 +972,244 @@ def validate_dataset(
     )
 
 
+class _ReplayMismatch(ValueError):
+    def __init__(
+        self,
+        step: int,
+        category: str,
+        message: str,
+        *,
+        expected: object = None,
+        actual: object = None,
+    ) -> None:
+        super().__init__(message)
+        self.step = step
+        self.category = category
+        self.expected = expected
+        self.actual = actual
+
+
+def _action_payload(action: object) -> dict[str, object]:
+    return {
+        "id": action.id,
+        "action": action.action.value,
+        "tile": action.tile,
+        "tiles": list(action.tiles),
+        "kong_type": action.kong_type,
+    }
+
+
+def _replay_teacher_game(
+    rows: Sequence[dict[str, Any]],
+) -> None:
+    from src.rules.rule import RulesetConfig
+    from src.strategy.evaluation_game import play_round
+    from src.strategy.evaluation_plan import EvaluationGame, make_game_state
+    from src.rules.weighted_policy import WeightedPolicyWrapper
+
+    if not rows:
+        raise _ReplayMismatch(0, "source", "抽樣牌局沒有決策紀錄")
+    first = rows[0]
+    seed = first["base_seed"]
+    game_id = first["game_id"]
+    styles = first["game_metadata"]["bot_styles"]
+    if (
+        not isinstance(styles, list)
+        or len(styles) != 4
+        or any(style not in BOT_STYLE_PRESETS for style in styles)
+    ):
+        raise _ReplayMismatch(0, "source", "牌局缺少有效的四家教師風格")
+
+    config = RulesetConfig()
+    state = make_game_state(EvaluationGame(seed, 0), config)
+    if state.game_id != game_id:
+        raise _ReplayMismatch(
+            0,
+            "source",
+            "game_id 與規則引擎依 seed 建立的牌局不一致",
+            expected=game_id,
+            actual=state.game_id,
+        )
+
+    position = [0]
+
+    class ComparingTeacher:
+        def __init__(self, style: str) -> None:
+            self.policy = WeightedPolicyWrapper(style)
+
+        def decide(self, observation, legal_actions):
+            step = position[0]
+            if step >= len(rows):
+                raise _ReplayMismatch(
+                    step,
+                    "action",
+                    "重播產生了原始分檔沒有的決策步",
+                )
+            decision = self.policy.decide(observation, tuple(legal_actions))
+            actual = _action_payload(decision.action)
+            expected = rows[step]["action"]
+            if actual != expected:
+                raise _ReplayMismatch(
+                    step,
+                    "action",
+                    "重播實選動作與分檔不一致",
+                    expected=expected,
+                    actual=actual,
+                )
+            position[0] += 1
+            return decision
+
+    policies = tuple(ComparingTeacher(style) for style in styles)
+    try:
+        result = play_round(state, policies, config)
+        state.assert_card_conservation(
+            config.rule_mechanics.auto_flower_replacement,
+            phase="after replayed round",
+        )
+    except _ReplayMismatch:
+        raise
+    except (AssertionError, RuntimeError, ValueError) as error:
+        raise _ReplayMismatch(
+            position[0],
+            "replay",
+            f"教師重播無法繼續：{error}",
+        ) from error
+
+    if position[0] != len(rows):
+        raise _ReplayMismatch(
+            position[0],
+            "action",
+            "重播結束時仍有未消耗的分檔決策紀錄",
+            expected=len(rows),
+            actual=position[0],
+        )
+    terminal = rows[-1]["game_metadata"]["terminal"]
+    expected_scores = terminal["result"]["scores_dict"]
+    actual_scores = {
+        str(seat): result.scores_dict[seat]
+        for seat in range(4)
+    }
+    if actual_scores != expected_scores:
+        raise _ReplayMismatch(
+            len(rows) - 1,
+            "scores",
+            "終局四家分數與原始分檔不一致",
+            expected=expected_scores,
+            actual=actual_scores,
+        )
+
+
+def verify_sampled_replays(
+    paths: str | Path | Sequence[str | Path],
+    *,
+    sample_games: int = 20,
+    random_seed: int = 0,
+    teacher_version: str = DEFAULT_TEACHER_VERSION,
+    reserved_seeds: Iterable[int] = (),
+) -> ReplayVerificationReport:
+    if type(sample_games) is not int or sample_games < 1:
+        raise ValueError("sample_games must be a positive integer")
+    if type(random_seed) is not int or random_seed < 0:
+        raise ValueError("random_seed must be a non-negative integer")
+    requested_paths = (
+        (Path(paths),)
+        if isinstance(paths, (str, Path))
+        else tuple(Path(path) for path in paths)
+    )
+    dataset_paths = _expand_dataset_paths(requested_paths)
+    report = validate_dataset(
+        dataset_paths,
+        target_decisions=1,
+        teacher_version=teacher_version,
+        reserved_seeds=reserved_seeds,
+    )
+    eligible = list(zip(
+        report.complete_game_ids,
+        report.complete_game_seeds,
+        report.complete_game_decision_counts,
+    ))
+    selected = random.Random(random_seed).sample(
+        eligible,
+        min(sample_games, len(eligible)),
+    )
+    if not selected:
+        return ReplayVerificationReport(0, 0, ())
+    selected_seeds = {game_id: seed for game_id, seed, _ in selected}
+    rows_by_game: dict[str, list[dict[str, Any]]] = {
+        game_id: [] for game_id, _, _ in selected
+    }
+    locations: dict[str, Path] = {}
+    for path in dataset_paths:
+        with path.open("r", encoding="utf-8") as stream:
+            for line_number, line in enumerate(stream, start=1):
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError as error:
+                    raise ValueError(
+                        f"invalid JSON during replay sampling: {path}:{line_number}: {error}"
+                    ) from error
+                game_id = record.get("game_id") if isinstance(record, dict) else None
+                if game_id not in selected_seeds:
+                    continue
+                if record.get("base_seed") != selected_seeds[game_id]:
+                    continue
+                rows_by_game[game_id].append(record)
+                locations[game_id] = path
+
+    issues: list[ReplayVerificationIssue] = []
+    quarantined: set[Path] = set()
+    verified_games = 0
+    for game_id, seed, expected_count in selected:
+        shard = locations.get(game_id)
+        if shard is None:
+            raise ValueError(
+                f"sampled game {game_id} disappeared while reading replay source files"
+            )
+        if shard in quarantined:
+            continue
+        if len(rows_by_game[game_id]) != expected_count:
+            mismatch = _ReplayMismatch(
+                min(len(rows_by_game[game_id]), expected_count),
+                "source",
+                "抽樣後讀取的決策筆數與初始清點結果不同",
+                expected=expected_count,
+                actual=len(rows_by_game[game_id]),
+            )
+            quarantined.add(shard)
+            issues.append(ReplayVerificationIssue(
+                shard=shard,
+                game_id=game_id,
+                seed=seed,
+                step=mismatch.step,
+                category=mismatch.category,
+                message=str(mismatch),
+                expected=mismatch.expected,
+                actual=mismatch.actual,
+            ))
+            continue
+        try:
+            _replay_teacher_game(rows_by_game[game_id])
+        except _ReplayMismatch as error:
+            quarantined.add(shard)
+            issues.append(ReplayVerificationIssue(
+                shard=shard,
+                game_id=game_id,
+                seed=seed,
+                step=error.step,
+                category=error.category,
+                message=str(error),
+                expected=error.expected,
+                actual=error.actual,
+            ))
+        else:
+            verified_games += 1
+    return ReplayVerificationReport(
+        sampled_games=len(selected),
+        verified_games=verified_games,
+        issues=tuple(issues),
+    )
+
+
 def export_standard_sample_package(
     dataset_path: str | Path | Sequence[str | Path],
     output_path: str | Path,
@@ -1250,6 +1512,18 @@ def main(argv: list[str] | None = None) -> int:
         help="輸出標準樣本 ZIP（含原始 JSONL 與 manifest）",
     )
     parser.add_argument("--sample-games", type=int, default=3)
+    parser.add_argument(
+        "--replay-sample-games",
+        type=int,
+        default=0,
+        help="隨機抽樣並由四家教師完整重播的牌局數；0 表示略過",
+    )
+    parser.add_argument(
+        "--replay-seed",
+        type=int,
+        default=0,
+        help="重播抽樣器的固定 seed，便於重現抽樣結果",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -1276,6 +1550,7 @@ def main(argv: list[str] | None = None) -> int:
             reserved_seeds=reserved_seeds,
             teacher_version=args.teacher_version,
         )
+        replay_report = None
         generated_files: tuple[Path, ...] = ()
         if args.top_up and report.remaining_decisions > 0:
             generated_files, report = top_up_dataset(
@@ -1287,6 +1562,14 @@ def main(argv: list[str] | None = None) -> int:
                 opponent_weights=opponent_weights,
                 workers=args.top_up_workers,
                 measured_decisions_per_hour=args.measured_decisions_per_hour,
+            )
+        if args.replay_sample_games:
+            replay_report = verify_sampled_replays(
+                (*dataset_paths, *generated_files),
+                sample_games=args.replay_sample_games,
+                random_seed=args.replay_seed,
+                teacher_version=args.teacher_version,
+                reserved_seeds=reserved_seeds,
             )
         package_path = None
         if args.sample_package is not None:
@@ -1333,6 +1616,20 @@ def main(argv: list[str] | None = None) -> int:
         )
     if package_path is not None:
         print(f"標準樣本包：{package_path.resolve()}")
+    if replay_report is not None:
+        print(
+            f"教師重播抽樣：{replay_report.sampled_games:,} 局；"
+            f"一致：{replay_report.verified_games:,} 局；"
+            f"隔離分檔：{len(replay_report.quarantined_files):,} 個。"
+        )
+        for issue in replay_report.issues:
+            print(
+                f"[隔離檔] {issue.shard}；局 {issue.game_id}、seed {issue.seed}、"
+                f"步號 {issue.step}（{issue.category}）：{issue.message}"
+            )
+            if issue.expected is not None or issue.actual is not None:
+                print(f"  預期：{issue.expected!r}")
+                print(f"  重播：{issue.actual!r}")
     if generated_files:
         print(f"整局補足分檔：{len(generated_files):,} 個")
         print(f"補足輸出目錄：{args.top_up_output.resolve()}")
@@ -1344,7 +1641,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  修正建議：{issue.recommendation}")
     if report.error_count > len(report.issues):
         print(f"其餘 {report.error_count - len(report.issues):,} 個錯誤未列出。")
-    if report.valid:
+    if report.valid and (replay_report is None or not replay_report.issues):
         print(
             f"通過：動作皆屬於合法清單，觀測編碼為 {FEATURE_SIZE} 維，"
             f"規則版本 {RULESET_VERSION}、資料生成版本 {DATA_GEN_VERSION}，"
