@@ -5,10 +5,12 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import random
 import sys
+import uuid
 from collections import Counter
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from math import ceil
 from pathlib import Path
 from typing import Any, Iterable, Sequence
@@ -1384,6 +1386,236 @@ def _expand_dataset_paths(paths: Sequence[Path]) -> tuple[Path, ...]:
     return unique_paths
 
 
+def _resolve_generation_rate(
+    measured_decisions_per_hour: float | None,
+    latest_batch_manifest: Path | None,
+) -> tuple[float | None, str | None]:
+    if measured_decisions_per_hour is not None:
+        if (
+            isinstance(measured_decisions_per_hour, bool)
+            or not isinstance(measured_decisions_per_hour, (int, float))
+            or not math.isfinite(measured_decisions_per_hour)
+            or measured_decisions_per_hour <= 0
+        ):
+            raise ValueError("measured_decisions_per_hour must be a positive finite number")
+        return float(measured_decisions_per_hour), "command_line_override"
+    if latest_batch_manifest is None:
+        return None, None
+
+    try:
+        manifest = json.loads(latest_batch_manifest.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError(
+            f"cannot read latest batch manifest {latest_batch_manifest}: {error}"
+        ) from error
+    production = manifest.get("production") if isinstance(manifest, dict) else None
+    rate = (
+        production.get("measured_effective_decisions_per_hour")
+        if isinstance(production, dict)
+        else None
+    )
+    if (
+        isinstance(rate, bool)
+        or not isinstance(rate, (int, float))
+        or not math.isfinite(rate)
+        or rate <= 0
+    ):
+        raise ValueError(
+            "latest batch manifest has no valid "
+            "production.measured_effective_decisions_per_hour"
+        )
+    return float(rate), str(latest_batch_manifest.resolve())
+
+
+def build_handoff_report(
+    paths: str | Path | Sequence[str | Path],
+    *,
+    target_decisions: int = 10_000_000,
+    teacher_version: str = DEFAULT_TEACHER_VERSION,
+    reserved_seeds: Iterable[int] = (),
+    measured_decisions_per_hour: float | None = None,
+    speed_source: str | None = None,
+    replay_report: ReplayVerificationReport | None = None,
+) -> dict[str, Any]:
+    if type(target_decisions) is not int or target_decisions < 1:
+        raise ValueError("target_decisions must be a positive integer")
+    requested_paths = (
+        (Path(paths),)
+        if isinstance(paths, (str, Path))
+        else tuple(Path(path) for path in paths)
+    )
+    dataset_paths = _expand_dataset_paths(requested_paths)
+    reserved = set(reserved_seeds)
+    file_reports: dict[Path, ValidationReport] = {}
+    quarantined: dict[Path, set[str]] = {}
+    readable_candidates: list[Path] = []
+
+    def isolate(path: Path, reason: str) -> None:
+        quarantined.setdefault(path, set()).add(reason)
+
+    for path in dataset_paths:
+        try:
+            file_report = _validate_dataset_file(
+                path,
+                target_decisions=target_decisions,
+            )
+        except OSError as error:
+            isolate(path, f"無法讀取：{error}")
+            continue
+        file_reports[path] = file_report
+        if file_report.error_count:
+            first_issue = (
+                f"{file_report.issues[0].category}: {file_report.issues[0].message}"
+                if file_report.issues
+                else f"{file_report.error_count} 個驗證錯誤"
+            )
+            isolate(path, first_issue)
+        versions = set(file_report.complete_game_teacher_versions)
+        if versions and versions != {teacher_version}:
+            isolate(path, f"教師版本不符：{sorted(versions)}")
+        overlaps = reserved.intersection(file_report.observed_seeds)
+        if overlaps:
+            isolate(path, f"與預留驗證集 seed 重疊：{sorted(overlaps)}")
+        if path not in quarantined:
+            readable_candidates.append(path)
+
+    game_id_files: dict[str, set[Path]] = {}
+    seed_files: dict[int, set[Path]] = {}
+    for path in readable_candidates:
+        file_report = file_reports[path]
+        for game_id in file_report.observed_game_ids:
+            game_id_files.setdefault(game_id, set()).add(path)
+        file_seed_counts = Counter(
+            seed for _, seed in file_report.observed_game_seeds
+        )
+        for seed, count in file_seed_counts.items():
+            seed_files.setdefault(seed, set()).add(path)
+            if count > 1:
+                isolate(path, f"檔內 seed {seed} 重複")
+
+    for game_id, owners in game_id_files.items():
+        if len(owners) > 1:
+            for path in owners:
+                isolate(path, f"跨檔局號重複：{game_id}")
+    for seed, owners in seed_files.items():
+        if len(owners) > 1:
+            for path in owners:
+                isolate(path, f"跨檔 seed 重複：{seed}")
+    if replay_report is not None:
+        for path in replay_report.quarantined_files:
+            resolved_path = path.resolve()
+            if resolved_path in dataset_paths:
+                for issue in replay_report.issues:
+                    if issue.shard.resolve() == resolved_path:
+                        isolate(
+                            resolved_path,
+                            f"重播失敗，局 {issue.game_id}、步號 {issue.step}："
+                            f"{issue.message}",
+                        )
+
+    normal_paths = tuple(
+        path for path in readable_candidates if path not in quarantined
+    )
+    if normal_paths:
+        aggregate = validate_dataset(
+            normal_paths,
+            target_decisions=target_decisions,
+            reserved_seeds=reserved,
+            teacher_version=teacher_version,
+        )
+        if aggregate.error_count:
+            raise RuntimeError(
+                "正常檔再次跨檔清點時仍有錯誤："
+                + "; ".join(issue.message for issue in aggregate.issues[:3])
+            )
+    else:
+        aggregate = ValidationReport(
+            records=0,
+            games=0,
+            error_count=0,
+            issues=(),
+            target_decisions=target_decisions,
+        )
+
+    if measured_decisions_per_hour is not None and (
+        isinstance(measured_decisions_per_hour, bool)
+        or not isinstance(measured_decisions_per_hour, (int, float))
+        or not math.isfinite(measured_decisions_per_hour)
+        or measured_decisions_per_hour <= 0
+    ):
+        raise ValueError("measured_decisions_per_hour must be a positive finite number")
+    rate = (
+        float(measured_decisions_per_hour)
+        if measured_decisions_per_hour is not None
+        else None
+    )
+    readable_files = [
+        {
+            "path": str(path),
+            "games": file_reports[path].complete_games,
+            "effective_decisions": file_reports[path].effective_decisions,
+        }
+        for path in normal_paths
+    ]
+    isolated_files = [
+        {"path": str(path), "reasons": sorted(reasons)}
+        for path, reasons in sorted(
+            quarantined.items(),
+            key=lambda item: str(item[0]),
+        )
+    ]
+    return {
+        "report_type": "mahjong-vlog-bc-dataset-handoff-v1",
+        "teacher_version": teacher_version,
+        "target_decisions": target_decisions,
+        "readable_normal_files": readable_files,
+        "isolated_bad_files": isolated_files,
+        "readable_file_count": len(readable_files),
+        "isolated_file_count": len(isolated_files),
+        "complete_games": aggregate.complete_games,
+        "unique_seed_count": aggregate.complete_games,
+        "effective_decisions": aggregate.effective_decisions,
+        "remaining_decisions": aggregate.remaining_decisions,
+        "measured_effective_decisions_per_hour": rate,
+        "speed_source": speed_source,
+        "estimated_remaining_hours": aggregate.remaining_decisions / rate
+        if rate is not None
+        else None,
+        "estimated_remaining_time": (
+            _format_hours(aggregate.remaining_decisions / rate)
+            if rate is not None
+            else None
+        ),
+    }
+
+
+def write_handoff_report(
+    path: str | Path,
+    report: Mapping[str, object],
+    *,
+    protected_paths: Iterable[str | Path] = (),
+) -> Path:
+    output_path = Path(path).resolve()
+    protected = {Path(item).resolve() for item in protected_paths}
+    if output_path in protected:
+        raise ValueError("handoff report must not overwrite an input dataset or manifest")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = output_path.with_name(
+        f".{output_path.name}.{uuid.uuid4().hex}.tmp"
+    )
+    try:
+        with temporary_path.open("x", encoding="utf-8", newline="\n") as stream:
+            json.dump(report, stream, ensure_ascii=False, allow_nan=False, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_path, output_path)
+    finally:
+        if temporary_path.exists():
+            temporary_path.unlink()
+    return output_path
+
+
 def top_up_dataset(
     dataset_paths: Sequence[str | Path],
     output_dir: str | Path,
@@ -1504,7 +1736,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--measured-decisions-per-hour",
         type=_parse_measured_rate,
-        help="資料生成器 benchmark 實測有效決策／小時",
+        help="手動覆寫最近一批分檔的實測有效決策／小時",
+    )
+    parser.add_argument(
+        "--latest-batch-manifest",
+        type=Path,
+        help="讀取最新生成 Manifest 的實測速度",
+    )
+    parser.add_argument(
+        "--handoff-report",
+        type=Path,
+        help="輸出供 W13 接續使用的 JSON 總庫存交接報表",
+    )
+    parser.add_argument(
+        "--handoff-target-decisions",
+        type=int,
+        default=10_000_000,
+        help="交接報表目標有效決策筆數（預設 10,000,000）",
     )
     parser.add_argument(
         "--sample-package",
@@ -1542,10 +1790,14 @@ def main(argv: list[str] | None = None) -> int:
             )
             if not isinstance(opponent_weights, dict):
                 raise ValueError("opponent pool config must contain a JSON object")
+        measured_rate, speed_source = _resolve_generation_rate(
+            args.measured_decisions_per_hour,
+            args.latest_batch_manifest,
+        )
         report = validate_dataset(
             dataset_paths,
             max_errors=args.max_errors,
-            measured_decisions_per_hour=args.measured_decisions_per_hour,
+            measured_decisions_per_hour=measured_rate,
             target_decisions=args.target_decisions,
             reserved_seeds=reserved_seeds,
             teacher_version=args.teacher_version,
@@ -1561,8 +1813,27 @@ def main(argv: list[str] | None = None) -> int:
                 teacher_version=args.teacher_version,
                 opponent_weights=opponent_weights,
                 workers=args.top_up_workers,
-                measured_decisions_per_hour=args.measured_decisions_per_hour,
+                measured_decisions_per_hour=measured_rate,
             )
+            if args.measured_decisions_per_hour is None and generated_files:
+                latest_generated_manifest = next(
+                    (
+                        parent / "manifest.json"
+                        for shard in reversed(generated_files)
+                        for parent in (shard.parent, shard.parent.parent)
+                        if (parent / "manifest.json").is_file()
+                    ),
+                    None,
+                )
+                if latest_generated_manifest is not None:
+                    measured_rate, speed_source = _resolve_generation_rate(
+                        None,
+                        latest_generated_manifest,
+                    )
+                    report = replace(
+                        report,
+                        measured_decisions_per_hour=measured_rate,
+                    )
         if args.replay_sample_games:
             replay_report = verify_sampled_replays(
                 (*dataset_paths, *generated_files),
@@ -1570,6 +1841,37 @@ def main(argv: list[str] | None = None) -> int:
                 random_seed=args.replay_seed,
                 teacher_version=args.teacher_version,
                 reserved_seeds=reserved_seeds,
+            )
+        if args.handoff_report is not None and measured_rate is None:
+            raise ValueError(
+                "--handoff-report requires --latest-batch-manifest, "
+                "--measured-decisions-per-hour, or newly generated top-up data"
+            )
+        handoff_data = None
+        handoff_path = None
+        if args.handoff_report is not None:
+            handoff_data = build_handoff_report(
+                (*dataset_paths, *generated_files),
+                target_decisions=args.handoff_target_decisions,
+                teacher_version=args.teacher_version,
+                reserved_seeds=reserved_seeds,
+                measured_decisions_per_hour=measured_rate,
+                speed_source=speed_source,
+                replay_report=replay_report,
+            )
+            handoff_path = write_handoff_report(
+                args.handoff_report,
+                handoff_data,
+                protected_paths=(
+                    *dataset_paths,
+                    *((args.latest_batch_manifest,) if args.latest_batch_manifest else ()),
+                    *generated_files,
+                    *(
+                        parent / "manifest.json"
+                        for shard in generated_files
+                        for parent in (shard.parent, shard.parent.parent)
+                    ),
+                ),
             )
         package_path = None
         if args.sample_package is not None:
@@ -1616,6 +1918,20 @@ def main(argv: list[str] | None = None) -> int:
         )
     if package_path is not None:
         print(f"標準樣本包：{package_path.resolve()}")
+    if handoff_data is not None and handoff_path is not None:
+        print(
+            f"W13 交接：可讀正常檔 {handoff_data['readable_file_count']:,} 個；"
+            f"隔離壞檔 {handoff_data['isolated_file_count']:,} 個"
+        )
+        print(
+            f"總有效筆數 {handoff_data['effective_decisions']:,}；"
+            f"距離目標尚缺 {handoff_data['remaining_decisions']:,} 筆"
+        )
+        print(
+            "預估剩餘工時："
+            f"{handoff_data['estimated_remaining_time'] or '無法估算'}"
+        )
+        print(f"交接報表：{handoff_path}")
     if replay_report is not None:
         print(
             f"教師重播抽樣：{replay_report.sampled_games:,} 局；"

@@ -489,6 +489,7 @@ def _write_generation_manifest(
     num_games: int,
     opponent_weights: Mapping[str, float],
     teacher_version: str,
+    generation_started_at: float,
 ) -> dict:
     teacher = {"name": TEACHER_NAME, "version": teacher_version}
     weight_scale = max(
@@ -576,6 +577,9 @@ def _write_generation_manifest(
 
     if sum(entry["complete_games"] for entry in shard_entries) != num_games:
         raise BatchIntegrityError("Manifest 完整局數與預期局數不符")
+    elapsed_seconds = time.perf_counter() - generation_started_at
+    if elapsed_seconds <= 0:
+        raise RuntimeError("batch generation elapsed time must be positive")
     manifest = {
         "schema_version": 1,
         "data_gen_version": DATA_GEN_VERSION,
@@ -588,6 +592,12 @@ def _write_generation_manifest(
         },
         "complete_games": num_games,
         "effective_decisions": total_decisions,
+        "production": {
+            "generation_elapsed_seconds": elapsed_seconds,
+            "measured_effective_decisions_per_hour": (
+                total_decisions / elapsed_seconds * 3600
+            ),
+        },
         "first_game": shard_entries[0]["first_game"],
         "shards": shard_entries,
     }
@@ -942,6 +952,7 @@ def continue_batch_data(
             "seed_range": {"start": min(all_seeds), "end": max(all_seeds)},
             "complete_games": old_games + num_games,
             "effective_decisions": old_decisions + staged_manifest["effective_decisions"],
+            "production": staged_manifest["production"],
             "first_game": manifest["first_game"],
             "shards": combined_shards,
         })
@@ -980,6 +991,7 @@ def generate_batch_data(
     output_dir.mkdir(parents=True, exist_ok=True)
     opponent_pool = opponent_pool or OpponentPool()
     weights = dict(opponent_pool.weights)
+    generation_started_at = time.perf_counter()
     files: list[Path] = []
     worker_count = min(workers, num_games)
     if worker_count == 1:
@@ -1027,6 +1039,7 @@ def generate_batch_data(
         num_games,
         weights,
         teacher_version,
+        generation_started_at,
     )
     return files
 

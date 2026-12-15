@@ -82,6 +82,8 @@ def test_manifest_and_shard_metadata_are_traceable_and_index_first_game(tmp_path
     assert manifest["seed_range"] == {"start": 701, "end": 702}
     assert manifest["complete_games"] == 2
     assert manifest["effective_decisions"] == len(records)
+    assert manifest["production"]["generation_elapsed_seconds"] > 0
+    assert manifest["production"]["measured_effective_decisions_per_hour"] > 0
     assert shard["seed_range"] == {"start": 701, "end": 702}
     assert shard["complete_games"] == 2
     assert shard["effective_decisions"] == len(records)
@@ -129,6 +131,7 @@ def test_continuation_appends_new_seed_range_and_preserves_old_hashes(tmp_path):
     assert new_files
     assert updated["teacher"] == original_manifest["teacher"]
     assert updated["style_weights"] == original_manifest["style_weights"]
+    assert updated["production"]["measured_effective_decisions_per_hour"] > 0
     assert updated["effective_decisions"] > original_manifest["effective_decisions"]
     old_entries = updated["shards"][:len(original_manifest["shards"])]
     assert {entry["file"]: entry["sha256"] for entry in old_entries} == {

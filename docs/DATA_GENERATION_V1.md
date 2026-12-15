@@ -100,6 +100,21 @@ python .\scripts\validate_dataset.py .\data\batch_vlog_bc_v1 `
 
 `--replay-seed` 固定抽樣結果以便重現。首個不一致會停止該局重播，輸出 `[隔離檔]`、分檔路徑、局號、seed、0 起算的出錯步號及差異；若差異在分數，步號指終局決策。該檔會列入 `ReplayVerificationReport.quarantined_files`，CLI 回傳非零狀態碼，來源 JSONL 不會被改寫。
 
+### W13 千萬筆交接報表
+
+新批次 Manifest 會記錄實際生成耗時與有效決策／小時。將所有待交接分檔與最近一批 Manifest 一起提供，會整檔隔離有驗證錯誤、重複局號／seed、預留 seed 重疊或重播失敗的檔案，僅合併正常檔；速度可由 Manifest 讀取，也可用 `--measured-decisions-per-hour` 明確覆寫：
+
+```powershell
+python .\scripts\validate_dataset.py .\data\batch_vlog_bc `
+  --latest-batch-manifest .\data\batch_vlog_bc_latest\manifest.json `
+  --handoff-target-decisions 10000000 `
+  --handoff-report .\reports\W13_dataset_handoff.json `
+  --replay-sample-games 20 `
+  --replay-seed 20261215
+```
+
+JSON 交接報表包含可讀正常檔、隔離原因、完整局數、唯一 seed 數、有效決策總數、缺額、最近批次實測速度與剩餘工時。對舊版 Manifest 若沒有速度欄位，請提供實測速度覆寫，否則無法產生要求工時估算的交接報表。
+
 ## JSONL 紀錄範例
 
 以下為單筆紀錄形狀範例；實際資料每局會有多筆決策，只有最後一筆包含 `game_metadata.terminal`。
