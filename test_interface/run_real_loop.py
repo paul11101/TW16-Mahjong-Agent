@@ -128,6 +128,7 @@ def main() -> int:
         with controller_session(args, game_id, session, logger=logger, mouse=mouse) as (
             controller, verifier, retry,
         ):
+            controller.click_foreground_check = session.locator.is_foreground
             mapper = TileMapper(frame_size=(session.width, session.height))
             guard = StateGuard(controller, game_id=game_id, next_event_id=ids.next, logger=logger)
             last_observed_frame = None
@@ -180,6 +181,7 @@ def main() -> int:
 
             observer = VisionObserver(
                 capture_for_observation, vision,
+                startup_timeout=10.0,
                 meld_count_fn=(lambda: len(own_melds)) if own_melds is not None else None,
             )
             turns = make_vision_turns(

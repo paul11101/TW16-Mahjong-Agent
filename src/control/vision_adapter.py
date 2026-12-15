@@ -15,12 +15,13 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+import time
 from typing import Any, Callable, Sequence
 
 import numpy as np
 
 from src.control.button_mapper import ButtonBox
-from src.control.game_profile import HAND_MY_TURN, ITAIWANMJ16, classify_hand
+from src.control.game_profile import HAND_MY_TURN, HAND_WAITING, ITAIWANMJ16, classify_hand
 from src.control.game_runner import (
     PHASE_MY_TURN,
     PHASE_OVER,
@@ -449,14 +450,21 @@ class VisionObserver:
         meld_count_fn: Callable[[], int] | None = None,
         require_turn_indicator: bool = True,
         hand_size: int = ITAIWANMJ16.hand_size,
+        startup_timeout: float = 0.0,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.capture_fn = capture_fn
         self.vision = vision
         self.meld_count_fn = meld_count_fn
         self.require_turn_indicator = require_turn_indicator
         self.hand_size = hand_size
+        self._clock = clock
+        self._startup_timeout = startup_timeout
+        self._startup_deadline = None
 
     def snapshot(self) -> Snapshot | None:
+        if self._startup_timeout and self._startup_deadline is None:
+            self._startup_deadline = self._clock() + self._startup_timeout
         frame = self.capture_fn()
         if frame is None:
             return None
@@ -472,6 +480,15 @@ class VisionObserver:
         status = classify_hand(tiles, hand_size=self.hand_size, meld_count=melds)
 
         my_turn = bool(state.get("is_my_turn")) or not self.require_turn_indicator
+        # 第一個有效觀察前，補花、發牌或多幀尚未穩定只重拍。擷取失敗仍回傳 None。
+        transition = bool(state.get("is_animating")) or status not in (HAND_MY_TURN, HAND_WAITING)
+        if self._startup_timeout and not _is_round_over(state):
+            if needs_recapture(state) or transition or (my_turn and status == HAND_WAITING and not actions):
+                expired = self._clock() >= self._startup_deadline
+                if expired:
+                    self._startup_timeout = 0
+                return Snapshot(PHASE_WAITING, detail={"transient": True, "startup_timeout": expired})
+            self._startup_timeout = 0
         if _is_round_over(state):
             phase = PHASE_OVER
         elif needs_recapture(state):
@@ -499,6 +516,7 @@ class VisionObserver:
                 "is_my_turn": bool(state.get("is_my_turn")),
                 "buttons": actions,
                 "stable": bool((state.get("verification") or {}).get("is_stable", True)),
+                **({"transient": True} if transition or (status == HAND_MY_TURN and not my_turn) else {}),
                 **({"meld_hand_reused": True} if meld_hand_reused else {}),
                 **({"reaction_target": target} if target else {}),
             },

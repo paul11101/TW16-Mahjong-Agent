@@ -9,7 +9,8 @@ import numpy as np
 from src.common.events import EventSource, EventType, create_event
 from src.common.logger import AppLogger
 from src.control.capture import ScreenCapture
-from src.control.mouse import MouseController
+from src.control.errors import ERR_CONTROLLER_NOT_RUNNING, ERR_WINDOW_NOT_FOREGROUND
+from src.control.mouse import ClickInterrupted, MouseController, guarded_click
 
 
 class ControlState(str, Enum):
@@ -47,6 +48,10 @@ class AgentController:
         self.logger = logger
         self.state = ControlState.IDLE
         self._event_counter = 0
+        self.pause_count = 0
+        self._observed_pause = None
+        self.click_foreground_check = None
+        self.last_interruption = None
 
     @property
     def is_running(self) -> bool:
@@ -91,6 +96,7 @@ class AgentController:
             return
 
         self.state = ControlState.PAUSED
+        self.pause_count += 1
         self._log_state_event(EventType.GAME_PAUSED, "Agent controller paused.")
 
     def resume(self) -> None:
@@ -109,15 +115,39 @@ class AgentController:
         self.state = ControlState.STOPPED
         self._log_state_event(EventType.GAME_STOPPED, "Agent controller stopped.")
 
+    def begin_observation(self) -> None:
+        """記下本輪觀察前的暫停次數，快速暫停又恢復也會令舊決策失效。"""
+        self._observed_pause = self.pause_count
+
+    @property
+    def observation_current(self) -> bool:
+        """未加入連續觀察流程的呼叫者沿用原先執行狀態。"""
+        return self.is_running and self._observed_pause in (None, self.pause_count)
+
     def click(self, x: int, y: int) -> bool:
         """執行一次滑鼠點擊。
 
         W1 只做安全閘門，不處理牌面座標映射或 ActionReceipt。
         """
-        if not self.is_running:
+        self.last_interruption = None
+        if not self.observation_current:
             return False
+        generation = self.pause_count
 
-        self.mouse.click(x, y)
+        def check():
+            """雙擊間隔與移動等待都可能跨過暫停或前景切換。"""
+            if not self.observation_current or generation != self.pause_count:
+                raise ClickInterrupted(ERR_CONTROLLER_NOT_RUNNING)
+            if self.click_foreground_check and not self.click_foreground_check():
+                raise ClickInterrupted(ERR_WINDOW_NOT_FOREGROUND)
+            if generation != self.pause_count or not self.is_running:
+                raise ClickInterrupted(ERR_CONTROLLER_NOT_RUNNING)
+
+        try:
+            guarded_click(self.mouse, x, y, check)
+        except ClickInterrupted as exc:
+            self.last_interruption = exc
+            return False
         return True
 
     def capture(self) -> np.ndarray | None:
