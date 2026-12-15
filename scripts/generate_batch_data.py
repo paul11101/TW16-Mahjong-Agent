@@ -520,6 +520,8 @@ def _write_generation_manifest(
     opponent_weights: Mapping[str, float],
     teacher_version: str,
     generation_started_at: float,
+    *,
+    quarantined_games: Sequence[Mapping[str, object]] = (),
 ) -> dict:
     teacher = {"name": TEACHER_NAME, "version": teacher_version}
     weight_scale = max(
@@ -536,6 +538,7 @@ def _write_generation_manifest(
     }
     shard_entries = []
     total_decisions = 0
+    all_seeds: list[int] = []
 
     for path in files:
         relative_path = path.relative_to(output_dir).as_posix()
@@ -573,6 +576,7 @@ def _write_generation_manifest(
         seeds = [game["seed"] for game in game_index]
         if not game_index:
             raise BatchIntegrityError(f"分檔不可為空：{path}")
+        all_seeds.extend(seeds)
         shard_entry = {
             "file": relative_path,
             "metadata_file": path.with_suffix(".meta.json").relative_to(
@@ -610,6 +614,12 @@ def _write_generation_manifest(
     elapsed_seconds = time.perf_counter() - generation_started_at
     if elapsed_seconds <= 0:
         raise RuntimeError("batch generation elapsed time must be positive")
+    quarantined_seed_values = [
+        item["seed"]
+        for item in quarantined_games
+        if type(item.get("seed")) is int
+    ]
+    manifest_seed_values = [*all_seeds, *quarantined_seed_values]
     manifest = {
         "schema_version": 1,
         "data_gen_version": DATA_GEN_VERSION,
@@ -617,11 +627,12 @@ def _write_generation_manifest(
         "style_weights": dict(opponent_weights),
         "style_proportions": style_proportions,
         "seed_range": {
-            "start": base_seed,
-            "end": base_seed + num_games - 1,
+            "start": min(manifest_seed_values),
+            "end": max(manifest_seed_values),
         },
         "complete_games": num_games,
         "effective_decisions": total_decisions,
+        "quarantined_games": [dict(item) for item in quarantined_games],
         "production": {
             "generation_elapsed_seconds": elapsed_seconds,
             "measured_effective_decisions_per_hour": (
@@ -687,6 +698,9 @@ def _load_and_verify_previous_batch(
     shards = manifest.get("shards")
     if not isinstance(shards, list) or not shards:
         raise ValueError("continuation manifest must list at least one shard")
+    quarantined_games = manifest.get("quarantined_games", [])
+    if not isinstance(quarantined_games, list):
+        raise ValueError("continuation quarantined_games must be a list")
 
     root = manifest_path.parent.resolve()
     shard_paths: list[Path] = []
@@ -805,6 +819,21 @@ def _load_and_verify_previous_batch(
         shard_paths.append(path)
         total_games += shard_games
         total_records += shard_records
+
+    for item in quarantined_games:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("game_id"), str)
+            or type(item.get("seed")) is not int
+            or item["seed"] < 0
+        ):
+            raise ValueError("continuation manifest has an invalid quarantined game")
+        if item["game_id"] in seen_game_ids or item["seed"] in seen_seeds:
+            raise BatchIntegrityError(
+                "quarantined game identity or seed duplicates a normal shard"
+            )
+        seen_game_ids.add(item["game_id"])
+        seen_seeds.add(item["seed"])
 
     if (
         manifest.get("complete_games") != total_games

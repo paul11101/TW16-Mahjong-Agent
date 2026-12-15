@@ -226,6 +226,37 @@ def test_continuation_appends_new_seed_range_and_preserves_old_hashes(tmp_path):
         assert entry["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def test_continuation_skips_seeds_recorded_for_quarantined_games(tmp_path):
+    generate_batch_data(1, 1, 4400, tmp_path)
+    manifest_path = tmp_path / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["quarantined_games"] = [{
+        "game_id": "quarantined_4401",
+        "seed": 4401,
+        "reason": ["invalid terminal result"],
+    }]
+    manifest["seed_range"] = {"start": 4400, "end": 4401}
+    manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    new_files, updated = continue_batch_data(
+        manifest_path,
+        manifest["effective_decisions"] + 1,
+        1,
+    )
+
+    new_seeds = {
+        json.loads(line)["base_seed"]
+        for path in new_files
+        for line in path.read_text(encoding="utf-8").splitlines()
+    }
+    assert new_seeds == {4402}
+    assert updated["quarantined_games"] == manifest["quarantined_games"]
+    assert updated["seed_range"] == {"start": 4400, "end": 4402}
+
+
 def test_failed_continuation_does_not_change_manifest_or_publish_shards(
     tmp_path,
     monkeypatch,
