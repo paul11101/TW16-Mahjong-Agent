@@ -45,15 +45,24 @@ python .\scripts\validate_dataset.py --version
 
 ## 一致性驗證
 
-逐片執行 validator；只要任一分片回傳非零狀態碼，就應阻擋該批資料進入訓練：
+可直接將資料目錄或多個 JSONL 一起傳入，validator 會跨分檔核對唯一局號、決策鍵、seed、終局結算，並將不完整／異常局、重複資料、預留驗證集 seed 與非約定教師版本排除於有效筆數之外：
 
 ```powershell
-$files = @(Get-ChildItem .\data\batch_vlog_bc_v1 -Filter 'vlog_bc_batch_*.jsonl' | Sort-Object Name)
-if ($files.Count -eq 0) { throw '找不到 JSONL 分片' }
-foreach ($file in $files) {
-    python .\scripts\validate_dataset.py $file.FullName
-    if ($LASTEXITCODE -ne 0) { throw "資料驗證失敗：$($file.Name)" }
-}
+python .\scripts\validate_dataset.py .\data\batch_vlog_bc_v1 `
+  --teacher-version baseline_style_wrapper_v1 `
+  --reserved-seeds 20261215,20261216
+```
+
+報告列出約定教師的「有效決策筆數」與距離 1,000,000 筆的缺額。預留 seed 檔可用 JSON 整數陣列或逗號／換行分隔文字。若有缺額，可以指定獨立且為空的補足輸出目錄；生成器只追加完整對局，達標時不會截斷最後一局：
+
+```powershell
+python .\scripts\validate_dataset.py .\data\batch_vlog_bc_v1 `
+  --teacher-version baseline_style_wrapper_v1 `
+  --reserved-seeds 20261215,20261216 `
+  --top-up `
+  --top-up-output .\data\batch_vlog_bc_topup `
+  --opponent-pool-config .\configs\opponent_pool_v1.json `
+  --top-up-workers 2
 ```
 
 通過標準為 **0 個錯誤**。驗證器逐筆檢查：
