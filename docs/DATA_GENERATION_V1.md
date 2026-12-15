@@ -41,6 +41,20 @@ python .\scripts\validate_dataset.py --version
 
 若要重跑相同資料，保留相同的 generator 版本、規則版本、權重設定檔內容、局數、批次大小與 `base_seed`，並使用乾淨的輸出目錄。JSONL 會記錄每筆決策所用的規則／資料生成版本、seed、策略版本、Bot 風格、Observation、legal actions 與 action；每局最後一筆另含終局結算摘要。
 
+### 從上一批續產
+
+以既有 `manifest.json` 為續產來源；目標是新舊合計的有效決策數。續產會先驗證清單中每個舊分檔的 SHA-256、教師版本、風格配比、局號、決策序號、seed 及完整結算，再從舊批次最大實際 seed 的下一個值開始分配新 seed。新分檔先在暫存目錄完整生成與驗證，移入續產子目錄後才以原子替換更新 Manifest；中斷時舊清單不會登記半成品。
+
+```powershell
+python .\scripts\generate_batch_data.py `
+  --continue-from .\data\batch_vlog_bc_v1\manifest.json `
+  --continue-to-decisions 10000000 `
+  --batch-size 100 `
+  --workers 4
+```
+
+續產會沿用清單中的教師與固定風格權重；若指定 `--opponent-pool-config` 或 `--teacher-version`，必須與舊批次一致。也可用 `--num-games` 明確指定本次新增局數；否則依舊批次平均每局決策數估算，必要時會超過目標，以保留最後完整牌局。完成後會再次確認舊檔雜湊未變且新舊 seed 交集為空，才提交新 Manifest。
+
 成功生成後，輸出目錄包含 `manifest.json` 及每個 JSONL 分片對應的 `.meta.json` sidecar。總 Manifest 和 sidecar 都記錄教師名稱／版本、風格權重及比例、seed 區間、完整局數、有效決策數、分檔 SHA-256 與首局索引。`first_game.file` 和 `first_game.line` 可直接定位第一筆資料；分檔的 SHA-256 是對原始 JSONL 位元組計算，並存放於 sidecar/Manifest，避免自我包含雜湊造成循環定義。JSONL 決策列的既有格式不變。
 
 ## 一致性驗證

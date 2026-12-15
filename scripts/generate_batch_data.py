@@ -5,8 +5,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import shutil
 import sys
 import time
+import uuid
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
@@ -595,6 +598,368 @@ def _write_generation_manifest(
     return manifest
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _atomic_write_json(path: Path, data: Mapping[str, object]) -> None:
+    temporary_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        with temporary_path.open("x", encoding="utf-8", newline="\n") as stream:
+            json.dump(data, stream, ensure_ascii=False, allow_nan=False, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_path, path)
+    finally:
+        if temporary_path.exists():
+            temporary_path.unlink()
+
+
+def _load_and_verify_previous_batch(
+    manifest_path: Path,
+) -> tuple[dict, list[dict], list[Path], set[int], int, int, bytes]:
+    try:
+        manifest_bytes = manifest_path.read_bytes()
+        manifest = json.loads(manifest_bytes.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError(f"cannot read continuation manifest {manifest_path}: {error}") from error
+    if not isinstance(manifest, dict):
+        raise ValueError("continuation manifest must contain a JSON object")
+    if manifest.get("data_gen_version") != DATA_GEN_VERSION:
+        raise ValueError("continuation manifest data_gen_version does not match")
+    teacher = manifest.get("teacher")
+    if not isinstance(teacher, dict):
+        raise ValueError("continuation manifest is missing teacher metadata")
+    teacher_version = validate_teacher_version(teacher.get("version"))
+    if teacher.get("name") != TEACHER_NAME:
+        raise ValueError(
+            f"unsupported continuation teacher name: {teacher.get('name')!r}"
+        )
+    weights = manifest.get("style_weights")
+    if not isinstance(weights, dict):
+        raise ValueError("continuation manifest is missing style weights")
+    OpponentPool(weights)
+    shards = manifest.get("shards")
+    if not isinstance(shards, list) or not shards:
+        raise ValueError("continuation manifest must list at least one shard")
+
+    root = manifest_path.parent.resolve()
+    shard_paths: list[Path] = []
+    seen_paths: set[str] = set()
+    seen_game_ids: set[str] = set()
+    seen_seeds: set[int] = set()
+    total_records = 0
+    total_games = 0
+
+    for shard in shards:
+        if not isinstance(shard, dict):
+            raise ValueError("continuation manifest contains an invalid shard entry")
+        relative_file = shard.get("file")
+        expected_hash = shard.get("sha256")
+        if (
+            not isinstance(relative_file, str)
+            or not relative_file
+            or not isinstance(expected_hash, str)
+            or len(expected_hash) != 64
+        ):
+            raise ValueError("continuation shard file or SHA-256 is invalid")
+        path = (root / relative_file).resolve()
+        if root not in path.parents:
+            raise ValueError(f"continuation shard escapes manifest directory: {relative_file}")
+        normalized_path = path.relative_to(root).as_posix()
+        if normalized_path in seen_paths:
+            raise ValueError(f"continuation manifest repeats shard: {relative_file}")
+        seen_paths.add(normalized_path)
+        actual_hash = _sha256_file(path)
+        if actual_hash != expected_hash:
+            raise BatchIntegrityError(
+                f"舊分檔 SHA-256 不符：{path}（manifest={expected_hash}, actual={actual_hash}）"
+            )
+
+        shard_games = 0
+        shard_records = 0
+        shard_seeds: set[int] = set()
+        current_game_id: str | None = None
+        current_seed: int | None = None
+        current_decisions = 0
+        terminal_seen = False
+        with path.open("r", encoding="utf-8") as stream:
+            for line_number, line in enumerate(stream, start=1):
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError as error:
+                    raise BatchIntegrityError(
+                        f"舊分檔 JSON 無效：{path}:{line_number}: {error}"
+                    ) from error
+                if (
+                    not isinstance(record, dict)
+                    or not isinstance(record.get("game_id"), str)
+                    or type(record.get("base_seed")) is not int
+                    or record["base_seed"] < 0
+                    or record.get("strategy_version") != teacher_version
+                ):
+                    raise BatchIntegrityError(
+                        f"舊分檔欄位或教師版本無效：{path}:{line_number}"
+                    )
+                game_id = record["game_id"]
+                seed = record["base_seed"]
+                if game_id != current_game_id:
+                    if current_game_id is not None and not terminal_seen:
+                        raise BatchIntegrityError(
+                            f"舊分檔牌局缺少末尾結算：{path} 局 {current_game_id}"
+                        )
+                    if game_id in seen_game_ids:
+                        raise BatchIntegrityError(
+                            f"舊分檔局號重複：{game_id}"
+                        )
+                    if seed in seen_seeds:
+                        raise BatchIntegrityError(
+                            f"舊分檔 seed 重複：{seed}"
+                        )
+                    seen_game_ids.add(game_id)
+                    seen_seeds.add(seed)
+                    shard_seeds.add(seed)
+                    current_game_id = game_id
+                    current_seed = seed
+                    current_decisions = 0
+                    terminal_seen = False
+                    shard_games += 1
+                if terminal_seen:
+                    raise BatchIntegrityError(
+                        f"舊分檔終局摘要後仍有紀錄：{path}:{line_number}"
+                    )
+                if seed != current_seed or record.get("decision_id") != str(current_decisions):
+                    raise BatchIntegrityError(
+                        f"舊分檔 seed 或決策序號不連續：{path}:{line_number}"
+                    )
+                current_decisions += 1
+                shard_records += 1
+                metadata = record.get("game_metadata")
+                terminal = metadata.get("terminal") if isinstance(metadata, dict) else None
+                if terminal is not None:
+                    if (
+                        not isinstance(terminal, dict)
+                        or terminal.get("completed") is not True
+                        or terminal.get("decision_count") != current_decisions
+                    ):
+                        raise BatchIntegrityError(
+                            f"舊分檔終局狀態無效：{path}:{line_number}"
+                        )
+                    terminal_seen = True
+        if current_game_id is None or not terminal_seen:
+            raise BatchIntegrityError(f"舊分檔最後一局未完整結束：{path}")
+        if (
+            shard.get("complete_games") != shard_games
+            or shard.get("effective_decisions") != shard_records
+            or shard.get("seed_range") != {
+                "start": min(shard_seeds),
+                "end": max(shard_seeds),
+            }
+        ):
+            raise BatchIntegrityError(f"舊分檔 Manifest 統計不符：{path}")
+        shard_paths.append(path)
+        total_games += shard_games
+        total_records += shard_records
+
+    if (
+        manifest.get("complete_games") != total_games
+        or manifest.get("effective_decisions") != total_records
+    ):
+        raise BatchIntegrityError("舊批次 Manifest 總局數或有效決策數不符")
+    manifest["teacher"] = {"name": teacher["name"], "version": teacher_version}
+    return (
+        manifest,
+        shards,
+        shard_paths,
+        seen_seeds,
+        total_games,
+        total_records,
+        manifest_bytes,
+    )
+
+
+def continue_batch_data(
+    manifest_path: str | Path,
+    target_decisions: int,
+    batch_size: int,
+    *,
+    workers: int = 1,
+    num_games: int | None = None,
+    opponent_weights: Mapping[str, float] | None = None,
+    teacher_version: str | None = None,
+) -> tuple[list[Path], dict]:
+    target_decisions = validate_positive_int("target_decisions", target_decisions)
+    batch_size = validate_positive_int("batch_size", batch_size)
+    workers = validate_positive_int("workers", workers)
+    if num_games is not None:
+        num_games = validate_positive_int("num_games", num_games)
+
+    manifest_path = Path(manifest_path).resolve()
+    (
+        manifest,
+        old_shards,
+        old_paths,
+        old_seeds,
+        old_games,
+        old_decisions,
+        old_manifest_bytes,
+    ) = _load_and_verify_previous_batch(manifest_path)
+    old_hashes = {
+        path: entry["sha256"]
+        for path, entry in zip(old_paths, old_shards)
+    }
+    teacher = manifest["teacher"]
+    expected_teacher = validate_teacher_version(
+        teacher_version if teacher_version is not None else teacher["version"]
+    )
+    if expected_teacher != teacher["version"]:
+        raise ValueError("requested teacher version differs from previous manifest")
+    stored_weights = manifest["style_weights"]
+    pool = OpponentPool(stored_weights)
+    if opponent_weights is not None:
+        requested_pool = OpponentPool(opponent_weights)
+        if dict(requested_pool.weights) != dict(pool.weights):
+            raise ValueError("requested style weights differ from previous manifest")
+
+    if old_decisions >= target_decisions:
+        return [], manifest
+    if num_games is None:
+        if old_games < 1:
+            raise ValueError("cannot estimate continuation games from an empty manifest")
+        average_decisions = old_decisions / old_games
+        num_games = max(
+            1,
+            (target_decisions - old_decisions + int(average_decisions) - 1)
+            // max(1, int(average_decisions)),
+        )
+    base_seed = max(old_seeds) + 1
+    output_root = manifest_path.parent
+    staging_dir = output_root / f".continuation-staging-{uuid.uuid4().hex}"
+    staging_dir.mkdir()
+    promoted: list[Path] = []
+    batch_folder: Path | None = None
+    manifest_committed = False
+
+    try:
+        staged_files = generate_batch_data(
+            num_games,
+            batch_size,
+            base_seed,
+            staging_dir,
+            opponent_pool=pool,
+            workers=workers,
+            teacher_version=expected_teacher,
+        )
+        staged_manifest = json.loads(
+            (staging_dir / "manifest.json").read_text(encoding="utf-8")
+        )
+        staged_seeds = {
+            seed
+            for entry in staged_manifest["shards"]
+            for seed in range(
+                entry["seed_range"]["start"],
+                entry["seed_range"]["end"] + 1,
+            )
+        }
+        if old_seeds & staged_seeds:
+            raise BatchIntegrityError(
+                f"新舊分檔 seed 交集不為空：{sorted(old_seeds & staged_seeds)}"
+            )
+        if staged_seeds != set(range(base_seed, base_seed + num_games)):
+            raise BatchIntegrityError("新批次 seed 未形成預期的全新連續區間")
+
+        continuation_number = 1
+        existing_names = {
+            Path(entry["file"]).parts[0]
+            for entry in old_shards
+            if isinstance(entry, dict) and isinstance(entry.get("file"), str)
+        }
+        while (
+            f"continuation_{continuation_number:06d}" in existing_names
+            or (output_root / f"continuation_{continuation_number:06d}").exists()
+        ):
+            continuation_number += 1
+        batch_folder_name = f"continuation_{continuation_number:06d}"
+        batch_folder = output_root / batch_folder_name
+        batch_folder.mkdir()
+
+        appended_shards = []
+        for staged_entry in staged_manifest["shards"]:
+            staged_relative = Path(staged_entry["file"])
+            staged_file = staging_dir / staged_relative
+            final_relative = Path(batch_folder_name) / staged_relative
+            final_file = output_root / final_relative
+            final_file.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(staged_file, final_file)
+            promoted.append(final_file)
+            if _sha256_file(final_file) != staged_entry["sha256"]:
+                raise BatchIntegrityError(
+                    f"新分檔移入正式目錄後雜湊不符：{final_file}"
+                )
+
+            final_meta_relative = Path(batch_folder_name) / Path(
+                staged_entry["metadata_file"],
+            )
+            final_meta_file = output_root / final_meta_relative
+            final_meta_file.parent.mkdir(parents=True, exist_ok=True)
+            staged_meta = json.loads(
+                (staging_dir / staged_entry["metadata_file"]).read_text(
+                    encoding="utf-8",
+                )
+            )
+            final_entry = dict(staged_entry)
+            final_entry["file"] = final_relative.as_posix()
+            final_entry["metadata_file"] = final_meta_relative.as_posix()
+            final_entry["first_game"] = {
+                **staged_entry["first_game"],
+                "file": final_relative.as_posix(),
+            }
+            staged_meta.update({
+                "file": final_entry["file"],
+                "metadata_file": final_entry["metadata_file"],
+                "first_game": final_entry["first_game"],
+            })
+            _atomic_write_json(final_meta_file, staged_meta)
+            appended_shards.append(final_entry)
+
+        for path, expected_hash in old_hashes.items():
+            if _sha256_file(path) != expected_hash:
+                raise BatchIntegrityError(f"續產期間舊分檔雜湊改變：{path}")
+        if manifest_path.read_bytes() != old_manifest_bytes:
+            raise BatchIntegrityError("續產期間舊 Manifest 已被其他程序修改")
+
+        combined_shards = [*old_shards, *appended_shards]
+        all_seeds = old_seeds | staged_seeds
+        if len(all_seeds) != len(old_seeds) + len(staged_seeds):
+            raise BatchIntegrityError("新舊分檔 seed 交集不為空")
+        updated_manifest = dict(manifest)
+        updated_manifest.update({
+            "seed_range": {"start": min(all_seeds), "end": max(all_seeds)},
+            "complete_games": old_games + num_games,
+            "effective_decisions": old_decisions + staged_manifest["effective_decisions"],
+            "first_game": manifest["first_game"],
+            "shards": combined_shards,
+        })
+        shutil.rmtree(staging_dir)
+        _atomic_write_json(manifest_path, updated_manifest)
+        manifest_committed = True
+        return promoted, updated_manifest
+    finally:
+        if staging_dir.exists():
+            shutil.rmtree(staging_dir)
+        if (
+            batch_folder is not None
+            and batch_folder.exists()
+            and not manifest_committed
+        ):
+            shutil.rmtree(batch_folder)
+
+
 def generate_batch_data(
     num_games: int,
     batch_size: int,
@@ -688,6 +1053,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--base-seed", "--base_seed", dest="base_seed", type=int)
     parser.add_argument("--output-dir", "--output_dir", dest="output_dir", type=Path)
     parser.add_argument(
+        "--continue-from",
+        type=Path,
+        help="從既有 manifest.json 驗證舊分檔並接續產生",
+    )
+    parser.add_argument(
+        "--continue-to-decisions",
+        type=int,
+        default=10_000_000,
+        help="續產後的有效決策總目標（預設 10,000,000）",
+    )
+    parser.add_argument(
         "--workers",
         type=int,
         help="並行生成程序數；大於 1 時各 worker 使用獨立種子區段與子目錄",
@@ -705,6 +1081,72 @@ def main(argv: Iterable[str] | None = None) -> int:
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     config = load_config(args.config)
+    if args.continue_from is not None:
+        try:
+            batch_size = (
+                args.batch_size
+                if args.batch_size is not None
+                else config.get("batch_size", 10)
+            )
+            workers = (
+                args.workers
+                if args.workers is not None
+                else config.get("workers", 1)
+            )
+            target_decisions = config.get(
+                "continue_to_decisions",
+                args.continue_to_decisions,
+            )
+            manifest_path = args.continue_from.resolve()
+            if (
+                args.output_dir is not None
+                and args.output_dir.resolve() != manifest_path.parent
+            ):
+                raise ValueError(
+                    "--output-dir must be the same directory as --continue-from manifest"
+                )
+            opponent_weights = (
+                load_config(args.opponent_pool_config)
+                if args.opponent_pool_config is not None
+                else config.get("opponent_pool")
+            )
+            teacher_version = (
+                args.teacher_version
+                if args.teacher_version is not None
+                else config.get("teacher_version")
+            )
+            if args.benchmark:
+                raise ValueError("--benchmark cannot be combined with --continue-from")
+            if args.base_seed is not None:
+                raise ValueError(
+                    "--base-seed cannot be used with --continue-from; "
+                    "the next unused seed is selected from the manifest"
+                )
+            files, manifest = continue_batch_data(
+                manifest_path,
+                target_decisions,
+                batch_size,
+                workers=workers,
+                num_games=args.num_games,
+                opponent_weights=opponent_weights,
+                teacher_version=teacher_version,
+            )
+        except (OSError, ValueError, json.JSONDecodeError) as error:
+            parser.exit(1, f"{error}\n")
+
+        print(f"已接續完成：{manifest_path.parent}")
+        print(f"新增分檔：{len(files)} 個")
+        print(
+            f"總完整局數：{manifest['complete_games']:,}；"
+            f"總有效決策筆數：{manifest['effective_decisions']:,}"
+        )
+        print(
+            f"教師：{manifest['teacher']['name']} "
+            f"{manifest['teacher']['version']}"
+        )
+        print(f"Manifest：{manifest_path}")
+        return 0
+
     num_games = args.num_games if args.num_games is not None else config.get("num_games", 100)
     batch_size = args.batch_size if args.batch_size is not None else config.get("batch_size", 10)
     base_seed = args.base_seed if args.base_seed is not None else config.get("base_seed", 0)

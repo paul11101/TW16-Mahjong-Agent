@@ -7,6 +7,8 @@ import pytest
 
 from scripts.generate_batch_data import (
     BatchIntegrityError,
+    _atomic_write_json,
+    continue_batch_data,
     generate_batch_data,
     iter_game_records,
     load_config,
@@ -101,6 +103,130 @@ def test_generation_rejects_a_teacher_version_not_implemented(tmp_path):
             tmp_path,
             teacher_version="unknown",
         )
+
+
+def test_continuation_appends_new_seed_range_and_preserves_old_hashes(tmp_path):
+    files = generate_batch_data(
+        2,
+        1,
+        4100,
+        tmp_path,
+        opponent_pool=OpponentPool({"balanced": 2, "aggressive": 1}),
+    )
+    manifest_path = tmp_path / "manifest.json"
+    original_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    old_hashes = {
+        entry["file"]: hashlib.sha256((tmp_path / entry["file"]).read_bytes()).hexdigest()
+        for entry in original_manifest["shards"]
+    }
+
+    new_files, updated = continue_batch_data(
+        manifest_path,
+        original_manifest["effective_decisions"] + 1,
+        1,
+    )
+
+    assert new_files
+    assert updated["teacher"] == original_manifest["teacher"]
+    assert updated["style_weights"] == original_manifest["style_weights"]
+    assert updated["effective_decisions"] > original_manifest["effective_decisions"]
+    old_entries = updated["shards"][:len(original_manifest["shards"])]
+    assert {entry["file"]: entry["sha256"] for entry in old_entries} == {
+        entry["file"]: entry["sha256"] for entry in original_manifest["shards"]
+    }
+    new_seeds = {
+        json.loads(line)["base_seed"]
+        for path in new_files
+        for line in path.read_text(encoding="utf-8").splitlines()
+    }
+    old_seeds = {
+        json.loads(line)["base_seed"]
+        for path in files
+        for line in path.read_text(encoding="utf-8").splitlines()
+    }
+    assert not old_seeds & new_seeds
+    assert min(new_seeds) == max(old_seeds) + 1
+    for relative_path, expected_hash in old_hashes.items():
+        assert hashlib.sha256((tmp_path / relative_path).read_bytes()).hexdigest() == expected_hash
+    for path in new_files:
+        entry = next(
+            item for item in updated["shards"]
+            if (tmp_path / item["file"]).resolve() == path.resolve()
+        )
+        assert entry["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_failed_continuation_does_not_change_manifest_or_publish_shards(
+    tmp_path,
+    monkeypatch,
+):
+    generate_batch_data(1, 1, 4200, tmp_path)
+    manifest_path = tmp_path / "manifest.json"
+    old_manifest_bytes = manifest_path.read_bytes()
+
+    def fail_generation(*args, **kwargs):
+        raise RuntimeError("injected generation failure")
+
+    monkeypatch.setattr("scripts.generate_batch_data.generate_batch_data", fail_generation)
+    with pytest.raises(RuntimeError, match="injected generation failure"):
+        continue_batch_data(manifest_path, 1_000_000, 1)
+
+    assert manifest_path.read_bytes() == old_manifest_bytes
+    manifest = json.loads(old_manifest_bytes)
+    assert not any(
+        entry["file"].startswith("continuation_")
+        for entry in manifest["shards"]
+    )
+    assert not list(tmp_path.glob(".continuation-staging-*"))
+    assert not list(tmp_path.glob("continuation_*"))
+
+
+def test_continuation_cli_reaches_requested_total_target(tmp_path, capsys):
+    generate_batch_data(1, 1, 4250, tmp_path)
+    manifest_path = tmp_path / "manifest.json"
+    original = json.loads(manifest_path.read_text(encoding="utf-8"))
+    target = original["effective_decisions"] + 1
+
+    assert main([
+        "--continue-from",
+        str(manifest_path),
+        "--continue-to-decisions",
+        str(target),
+        "--batch-size",
+        "1",
+    ]) == 0
+
+    output = capsys.readouterr().out
+    updated = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert updated["effective_decisions"] >= target
+    assert "已接續完成" in output
+
+
+def test_manifest_is_not_updated_if_atomic_commit_fails(tmp_path, monkeypatch):
+    generate_batch_data(1, 1, 4300, tmp_path)
+    manifest_path = tmp_path / "manifest.json"
+    old_manifest_bytes = manifest_path.read_bytes()
+    existing_decisions = json.loads(old_manifest_bytes)["effective_decisions"]
+    original_write_json = _atomic_write_json
+
+    def fail_manifest_write(path, data):
+        if path == manifest_path:
+            raise OSError("injected manifest commit failure")
+        original_write_json(path, data)
+
+    monkeypatch.setattr(
+        "scripts.generate_batch_data._atomic_write_json",
+        fail_manifest_write,
+    )
+    with pytest.raises(OSError, match="injected manifest commit failure"):
+        continue_batch_data(
+            manifest_path,
+            existing_decisions + 1,
+            1,
+        )
+
+    assert manifest_path.read_bytes() == old_manifest_bytes
+    assert not list(tmp_path.glob("continuation_*"))
 
 
 def test_json_config_and_validation(tmp_path):
