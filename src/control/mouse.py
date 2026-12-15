@@ -15,6 +15,24 @@ import time
 from typing import Any, Callable
 
 
+class ClickInterrupted(RuntimeError):
+    """記下中斷前已送出的實體點擊，避免把半次雙擊當成零次。"""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+        self.sent = 0
+
+
+def guarded_click(mouse, x, y, guard):
+    """每層滑鼠都可在等待後重查；簡單的測試滑鼠仍只需 click。"""
+    if hasattr(type(mouse), "click_guarded"):
+        mouse.click_guarded(x, y, guard)
+    else:
+        guard()
+        mouse.click(x, y)
+
+
 class MouseController:
     """PyAutoGUI 的薄包裝，方便之後替換成測試 fake。"""
 
@@ -31,14 +49,25 @@ class MouseController:
         import pyautogui  # noqa: F401
 
     def click(self, x: int, y: int) -> None:
+        self.click_guarded(x, y, None)
+
+    def click_guarded(self, x, y, guard):
+        """有移動或懸停時，把最後一次檢查放在送出 click 之前。"""
         import pyautogui
 
-        if self.hover_delay > 0:
+        if self.hover_delay > 0 or (guard and self.duration > 0):
+            if guard:
+                guard()
             pyautogui.moveTo(x, y, duration=self.duration)
-            self._sleep(self.hover_delay)  # 讓遊戲先收到 hover
+            if self.hover_delay > 0:
+                self._sleep(self.hover_delay)
+            if guard:
+                guard()
             pyautogui.click(x=x, y=y)
             return
 
+        if guard:
+            guard()
         pyautogui.click(x=x, y=y, duration=self.duration)
 
     def move(self, x: int, y: int, *, duration: float = 0.4) -> None:
@@ -63,10 +92,21 @@ class RepeatClickMouse:
         self._sleep = sleep
 
     def click(self, x: int, y: int) -> None:
+        self.click_guarded(x, y, None)
+
+    def click_guarded(self, x, y, guard):
+        """連點間隔後重新確認狀態，保留已完成的實體點擊數。"""
         for i in range(self.times):
             if i:
                 self._sleep(self.gap)
-            self._inner.click(x, y)
+            if guard is None:
+                self._inner.click(x, y)
+                continue
+            try:
+                guarded_click(self._inner, x, y, guard)
+            except ClickInterrupted as exc:
+                exc.sent += i
+                raise
 
 
 class CountingMouse:
@@ -78,6 +118,19 @@ class CountingMouse:
         self.points: list[tuple[int, int]] = []
 
     def click(self, x: int, y: int) -> None:
-        self._inner.click(x, y)
+        self.click_guarded(x, y, None)
+
+    def click_guarded(self, x, y, guard):
+        """雙擊中斷時，只要第一下已送出仍計一次邏輯操作。"""
+        try:
+            if guard is None:
+                self._inner.click(x, y)
+            else:
+                guarded_click(self._inner, x, y, guard)
+        except ClickInterrupted as exc:
+            if exc.sent:
+                self.count += 1
+                self.points.append((x, y))
+            raise
         self.count += 1
         self.points.append((x, y))
