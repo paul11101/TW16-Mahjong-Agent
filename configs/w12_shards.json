@@ -3,6 +3,10 @@
     {
       "file": "data/strategy/W12/w11_samples.jsonl",
       "sha256": "28f287c2798645eb54bc14c867edc05d80f196c1fa01e13db560975cbb7b53db"
+    },
+    {
+      "file": "data/strategy/W12/million_samples.jsonl",
+      "sha256": "aae15b8eb6176bdd656c659834ba2c688ae2a9c6dd84d44a8ccaa19c518491ff"
     }
   ],
   "val_seeds": [41000, 41010, 41020, 41030, 41040, 41050, 41060, 41070, 41080, 41090],
