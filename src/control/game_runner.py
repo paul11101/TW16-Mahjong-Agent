@@ -309,7 +309,7 @@ class GameRunner:
             action_id=decision.action.id if decision is not None else None,
             success=bool(getattr(result, "success", False)) and not raised,
             skipped=bool(getattr(result, "skipped", False)) and not raised,
-            ui_action_executed=bool(receipt.ui_action_executed) if receipt is not None else False,
+            ui_action_executed=bool(receipt.ui_action_executed) if receipt is not None else clicks > 0,
             state_verified=bool(receipt.state_verified) if receipt is not None else False,
             retry_count=int(receipt.retry_count) if receipt is not None else 0,
             latency_ms=(
@@ -376,6 +376,7 @@ class GameRunner:
         self._log("game_runner_started", max_steps=self.max_steps)
 
         while True:
+            resumed = self.controller.is_paused
             gate = self._wait_until_running()
             if gate is not None:
                 reason = gate
@@ -385,7 +386,15 @@ class GameRunner:
                 reason = "max_steps"  # 略過的反應不是動作，不佔步數
                 break
 
+            if resumed:
+                # 人工處理時間不算進等待畫面前進的期限，也不解鎖同一個動作。
+                if self._acted is not None:
+                    self._acted.at = self._clock()
+                self._idle_since = None
+            self.controller.begin_observation()
             snap = self._safe_observe()
+            if not self.controller.observation_current:
+                continue
             if snap is None:
                 self._observe_failures += 1
                 if self._observe_failures >= self.max_observe_failures:
@@ -395,6 +404,9 @@ class GameRunner:
                     self._sleep(self.poll_interval)
                 continue
             self._observe_failures = 0
+            if snap.detail.get("startup_timeout"):
+                self._pause_for_human(ERR_OBSERVE_FAILED, stage="initial_observation")
+                continue
 
             if snap.phase == PHASE_OVER:
                 finished = True
@@ -402,8 +414,10 @@ class GameRunner:
                 break
 
             if snap.phase not in ACTION_PHASES:
-                self._acted = None  # 畫面已經走到別的階段
-                self._attempts.clear()  # 離開動作階段 = 畫面有前進，嘗試次數重算
+                # 動畫、短暫掉牌或回合燈閃爍都不能證明上一個動作已完成。
+                if not snap.detail.get("transient"):
+                    self._acted = None
+                    self._attempts.clear()
                 now = self._clock()
                 if self._idle_since is None:
                     self._idle_since = now
@@ -420,7 +434,6 @@ class GameRunner:
             # D2：同一個畫面已經動作過 -> 不重複點擊，等畫面前進
             if self._acted is not None and self._acted.fingerprint == fp:
                 if self._acted.expect_change and self._clock() - self._acted.at >= self.advance_timeout:
-                    self._acted = None  # 人按繼續之後，視為同意再試一次
                     self._pause_for_human(ERR_NOT_ADVANCED, phase=snap.phase)
                 else:
                     self._sleep(self.poll_interval)
@@ -453,6 +466,9 @@ class GameRunner:
                 continue
 
             # ---- 失敗
+            if record.ui_action_executed:
+                # 即使驗證逾時或只送出第一下，恢復後也不能再點相同畫面。
+                self._acted = _Acted(fp, self._clock(), expect_change=True)
             if self.controller.is_stopped:
                 reason = "stopped"
                 break

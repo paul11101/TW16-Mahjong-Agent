@@ -7,6 +7,7 @@ from scripts.generate_batch_data import generate_batch_data
 from scripts.validate_dataset import (
     export_standard_sample_package,
     main,
+    top_up_dataset,
     validate_dataset,
 )
 from src.rules.opponent_pool import OpponentPool
@@ -59,6 +60,73 @@ def test_validator_accepts_complete_generated_export(exported_game, tmp_path):
     assert report.complete_games == 1
     assert report.effective_decisions == len(exported_game)
     assert report.complete_game_seeds == (73,)
+
+
+def test_cross_file_census_excludes_duplicate_games_and_reserved_seeds(
+    tmp_path,
+):
+    first = generate_batch_data(
+        1, 1, 811, tmp_path / "first", opponent_pool=OpponentPool({"balanced": 1}),
+    )[0]
+    second = generate_batch_data(
+        1, 1, 812, tmp_path / "second", opponent_pool=OpponentPool({"balanced": 1}),
+    )[0]
+    duplicate = tmp_path / "duplicate.jsonl"
+    duplicate.write_bytes(first.read_bytes())
+
+    report = validate_dataset(
+        (first, duplicate, second),
+        target_decisions=1,
+        reserved_seeds=(812,),
+    )
+
+    first_game = [
+        json.loads(line)
+        for line in first.read_text(encoding="utf-8").splitlines()
+    ]
+    assert report.complete_games == 0
+    assert report.effective_decisions == 0
+    assert set(report.observed_seeds) == {811, 812}
+    assert report.reserved_seed_overlaps == (812,)
+    assert report.duplicate_decisions == len(first_game)
+    assert any("duplicated across dataset files" in issue.message for issue in report.issues)
+    assert any("reserved validation seed" in issue.message for issue in report.issues)
+
+
+def test_census_counts_only_the_agreed_teacher_version(tmp_path):
+    dataset = generate_batch_data(
+        1, 1, 813, tmp_path, opponent_pool=OpponentPool({"balanced": 1}),
+    )[0]
+
+    report = validate_dataset(
+        dataset,
+        target_decisions=1,
+        teacher_version="some-other-teacher",
+    )
+
+    assert report.complete_games == 0
+    assert report.effective_decisions == 0
+    assert any("does not match required teacher_version" in issue.message for issue in report.issues)
+
+
+def test_top_up_adds_only_complete_games_until_target_is_met(tmp_path):
+    source = generate_batch_data(
+        1, 1, 814, tmp_path / "source", opponent_pool=OpponentPool({"balanced": 1}),
+    )[0]
+    source_report = validate_dataset(source)
+    target = source_report.effective_decisions + 1
+
+    generated, report = top_up_dataset(
+        (source,),
+        tmp_path / "top-up",
+        target_decisions=target,
+        opponent_weights={"balanced": 1},
+    )
+
+    assert generated
+    assert report.effective_decisions >= target
+    assert report.complete_games > source_report.complete_games
+    assert all(path.parent.parent.name == "top-up" for path in generated)
 
 
 def test_validator_rejects_chosen_action_outside_legal_actions(

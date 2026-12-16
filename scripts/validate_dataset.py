@@ -5,10 +5,15 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
+import random
 import sys
-from dataclasses import dataclass, fields
+import uuid
+from collections import Counter
+from dataclasses import dataclass, fields, replace
+from math import ceil
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable, Sequence
 from zipfile import ZIP_DEFLATED, ZipFile
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +29,9 @@ from src.strategy.interfaces import Observation
 from src.strategy.data_generation_version import DATA_GEN_VERSION
 from src.strategy.ruleset_validation import validate_ruleset_version
 from src.rules.weighted_policy import BOT_STYLE_PRESETS
+
+DEFAULT_TEACHER_VERSION = "baseline_style_wrapper_v1"
+DEFAULT_TOP_UP_GAME_ESTIMATE = 100
 
 RECORD_FIELDS = {
     "data_gen_version",
@@ -89,6 +97,12 @@ class ValidationReport:
     duplicate_decisions: int = 0
     complete_game_ids: tuple[str, ...] = ()
     complete_game_seeds: tuple[int, ...] = ()
+    complete_game_decision_counts: tuple[int, ...] = ()
+    complete_game_teacher_versions: tuple[str, ...] = ()
+    observed_seeds: tuple[int, ...] = ()
+    observed_game_ids: tuple[str, ...] = ()
+    observed_game_seeds: tuple[tuple[str, int], ...] = ()
+    reserved_seed_overlaps: tuple[int, ...] = ()
     measured_decisions_per_hour: float | None = None
     target_decisions: int = 1_000_000
 
@@ -109,6 +123,29 @@ class ValidationReport:
         if self.effective_decisions_per_hour is None:
             return None
         return self.remaining_decisions / self.effective_decisions_per_hour
+
+
+@dataclass(frozen=True)
+class ReplayVerificationIssue:
+    shard: Path
+    game_id: str
+    seed: int
+    step: int
+    category: str
+    message: str
+    expected: object = None
+    actual: object = None
+
+
+@dataclass(frozen=True)
+class ReplayVerificationReport:
+    sampled_games: int
+    verified_games: int
+    issues: tuple[ReplayVerificationIssue, ...]
+
+    @property
+    def quarantined_files(self) -> tuple[Path, ...]:
+        return tuple(dict.fromkeys(issue.shard for issue in self.issues))
 
 
 class RecordError(ValueError):
@@ -493,7 +530,7 @@ def _validate_result(result: object) -> None:
             )
 
 
-def validate_dataset(
+def _validate_dataset_file(
     path: str | Path,
     *,
     max_errors: int = 100,
@@ -530,6 +567,8 @@ def validate_dataset(
     wind_observations: list[tuple[int, int, int, int]] = []
     current_winning_seats: list[int] = []
     complete_game_data: dict[str, dict[str, Any]] = {}
+    observed_seeds: set[int] = set()
+    observed_game_seeds: set[tuple[str, int]] = set()
 
     def add_issue(
         line: int | None,
@@ -599,6 +638,12 @@ def validate_dataset(
             complete_game_data[current_game_id] = {
                 "seed": current_seed,
                 "decision_keys": tuple(current_decision_keys),
+                "decision_count": current_count,
+                "teacher_version": (
+                    current_metadata["strategy_version"]
+                    if current_metadata is not None
+                    else ""
+                ),
             }
 
     try:
@@ -619,10 +664,20 @@ def validate_dataset(
                 )
                 continue
             records_seen += 1
+            if (
+                isinstance(record, dict)
+                and _integer(record.get("base_seed"), minimum=0)
+            ):
+                observed_seeds.add(record["base_seed"])
             game_id = record.get("game_id") if isinstance(record, dict) else None
             if not isinstance(game_id, str) or not game_id:
                 add_issue(line_number, None, "format", "game_id is missing or invalid")
                 continue
+            if (
+                isinstance(record, dict)
+                and _integer(record.get("base_seed"), minimum=0)
+            ):
+                observed_game_seeds.add((game_id, record["base_seed"]))
 
             if game_id != current_game_id:
                 finish_game()
@@ -684,6 +739,7 @@ def validate_dataset(
                 stable_metadata = {
                     "seat_names": metadata.get("seat_names"),
                     "bot_styles": metadata.get("bot_styles"),
+                    "strategy_version": parsed_record["strategy_version"],
                 }
                 if current_metadata is None:
                     current_metadata = stable_metadata
@@ -726,6 +782,14 @@ def validate_dataset(
         int(complete_game_data[game_id]["seed"])
         for game_id in complete_game_ids
     )
+    complete_game_decision_counts = tuple(
+        int(complete_game_data[game_id]["decision_count"])
+        for game_id in complete_game_ids
+    )
+    complete_game_teacher_versions = tuple(
+        str(complete_game_data[game_id]["teacher_version"])
+        for game_id in complete_game_ids
+    )
     decision_keys = {
         key
         for game in complete_game_data.values()
@@ -745,6 +809,11 @@ def validate_dataset(
         duplicate_decisions=duplicate_decisions,
         complete_game_ids=complete_game_ids,
         complete_game_seeds=complete_game_seeds,
+        complete_game_decision_counts=complete_game_decision_counts,
+        complete_game_teacher_versions=complete_game_teacher_versions,
+        observed_seeds=tuple(sorted(observed_seeds)),
+        observed_game_ids=tuple(seen_game_ids),
+        observed_game_seeds=tuple(sorted(observed_game_seeds)),
         measured_decisions_per_hour=(
             float(measured_decisions_per_hour)
             if measured_decisions_per_hour is not None
@@ -754,8 +823,397 @@ def validate_dataset(
     )
 
 
+def validate_dataset(
+    paths: str | Path | Sequence[str | Path],
+    *,
+    max_errors: int = 100,
+    measured_decisions_per_hour: float | None = None,
+    target_decisions: int = 1_000_000,
+    reserved_seeds: Iterable[int] = (),
+    teacher_version: str = DEFAULT_TEACHER_VERSION,
+) -> ValidationReport:
+    if not isinstance(teacher_version, str) or not teacher_version.strip():
+        raise ValueError("teacher_version must be a non-empty string")
+    reserved = tuple(reserved_seeds)
+    if any(not _integer(seed, minimum=0) for seed in reserved):
+        raise ValueError("reserved_seeds must contain non-negative integers")
+    reserved_set = set(reserved)
+    if isinstance(paths, (str, Path)):
+        dataset_paths = (Path(paths),)
+    else:
+        dataset_paths = tuple(Path(path) for path in paths)
+    if not dataset_paths:
+        raise ValueError("at least one dataset path is required")
+
+    reports = [
+        _validate_dataset_file(
+            path,
+            max_errors=max_errors,
+            measured_decisions_per_hour=measured_decisions_per_hour,
+            target_decisions=target_decisions,
+        )
+        for path in dataset_paths
+    ]
+    candidates: list[tuple[str, int, int, str, tuple[tuple[str, str], ...]]] = []
+    for report in reports:
+        candidates.extend(
+            (
+                game_id,
+                seed,
+                decision_count,
+                version,
+                tuple(
+                    (game_id, str(index))
+                    for index in range(decision_count)
+                ),
+            )
+            for game_id, seed, decision_count, version in zip(
+                report.complete_game_ids,
+                report.complete_game_seeds,
+                report.complete_game_decision_counts,
+                report.complete_game_teacher_versions,
+            )
+        )
+
+    game_id_counts = Counter(
+        game_id for report in reports for game_id in report.observed_game_ids
+    )
+    seed_counts = Counter(
+        seed for report in reports for _, seed in report.observed_game_seeds
+    )
+    candidate_key_counts = Counter(
+        key for candidate in candidates for key in candidate[4]
+    )
+    duplicate_keys = {
+        key for key, count in candidate_key_counts.items() if count > 1
+    }
+    duplicate_decisions = sum(
+        count - 1
+        for count in candidate_key_counts.values()
+        if count > 1
+    )
+    issues = [issue for report in reports for issue in report.issues]
+    error_count = sum(report.error_count for report in reports)
+    selected: list[tuple[str, int, int, str, tuple[tuple[str, str], ...]]] = []
+    issue_limit = max_errors
+    reported_reserved_seeds: set[int] = set()
+
+    def exclude(candidate, message: str, category: str = "sequence") -> None:
+        nonlocal error_count
+        error_count += 1
+        if len(issues) < issue_limit:
+            issues.append(ValidationIssue(
+                line=None,
+                game_id=candidate[0],
+                category=category,
+                message=message,
+                recommendation=SUGGESTIONS[category],
+            ))
+
+    for candidate in candidates:
+        game_id, seed, _, version, _ = candidate
+        if game_id_counts[game_id] != 1:
+            exclude(candidate, "game_id is duplicated across dataset files")
+        elif seed_counts[seed] != 1:
+            exclude(candidate, f"base_seed {seed} is duplicated across complete games")
+        elif seed in reserved_set:
+            reported_reserved_seeds.add(seed)
+            exclude(
+                candidate,
+                f"base_seed {seed} overlaps a reserved validation seed",
+            )
+        elif any(key in duplicate_keys for key in candidate[4]):
+            exclude(candidate, "decision key is duplicated across dataset files")
+        elif version != teacher_version:
+            exclude(
+                candidate,
+                f"strategy_version {version!r} does not match required "
+                f"teacher_version {teacher_version!r}",
+                "format",
+            )
+        else:
+            selected.append(candidate)
+
+    observed_reserved_seeds = reserved_set & {
+        seed for report in reports for seed in report.observed_seeds
+    }
+    for seed in sorted(observed_reserved_seeds - reported_reserved_seeds):
+        exclude(
+            (f"seed:{seed}", seed, 0, "", ()),
+            f"observed base_seed {seed} overlaps a reserved validation seed",
+        )
+
+    selected_keys = [key for candidate in selected for key in candidate[4]]
+    all_issues = tuple(issues[:max_errors])
+    return ValidationReport(
+        records=sum(report.records for report in reports),
+        games=sum(report.games for report in reports),
+        error_count=error_count,
+        issues=all_issues,
+        complete_games=len(selected),
+        effective_decisions=len(set(selected_keys)),
+        duplicate_decisions=duplicate_decisions,
+        complete_game_ids=tuple(candidate[0] for candidate in selected),
+        complete_game_seeds=tuple(candidate[1] for candidate in selected),
+        complete_game_decision_counts=tuple(candidate[2] for candidate in selected),
+        complete_game_teacher_versions=tuple(candidate[3] for candidate in selected),
+        observed_seeds=tuple(sorted({
+            seed for report in reports for seed in report.observed_seeds
+        })),
+        observed_game_ids=tuple(
+            game_id for report in reports for game_id in report.observed_game_ids
+        ),
+        observed_game_seeds=tuple(
+            pair for report in reports for pair in report.observed_game_seeds
+        ),
+        reserved_seed_overlaps=tuple(sorted(
+            observed_reserved_seeds
+        )),
+        measured_decisions_per_hour=measured_decisions_per_hour,
+        target_decisions=target_decisions,
+    )
+
+
+class _ReplayMismatch(ValueError):
+    def __init__(
+        self,
+        step: int,
+        category: str,
+        message: str,
+        *,
+        expected: object = None,
+        actual: object = None,
+    ) -> None:
+        super().__init__(message)
+        self.step = step
+        self.category = category
+        self.expected = expected
+        self.actual = actual
+
+
+def _action_payload(action: object) -> dict[str, object]:
+    return {
+        "id": action.id,
+        "action": action.action.value,
+        "tile": action.tile,
+        "tiles": list(action.tiles),
+        "kong_type": action.kong_type,
+    }
+
+
+def _replay_teacher_game(
+    rows: Sequence[dict[str, Any]],
+) -> None:
+    from src.rules.rule import RulesetConfig
+    from src.strategy.evaluation_game import play_round
+    from src.strategy.evaluation_plan import EvaluationGame, make_game_state
+    from src.rules.weighted_policy import WeightedPolicyWrapper
+
+    if not rows:
+        raise _ReplayMismatch(0, "source", "抽樣牌局沒有決策紀錄")
+    first = rows[0]
+    seed = first["base_seed"]
+    game_id = first["game_id"]
+    styles = first["game_metadata"]["bot_styles"]
+    if (
+        not isinstance(styles, list)
+        or len(styles) != 4
+        or any(style not in BOT_STYLE_PRESETS for style in styles)
+    ):
+        raise _ReplayMismatch(0, "source", "牌局缺少有效的四家教師風格")
+
+    config = RulesetConfig()
+    state = make_game_state(EvaluationGame(seed, 0), config)
+    if state.game_id != game_id:
+        raise _ReplayMismatch(
+            0,
+            "source",
+            "game_id 與規則引擎依 seed 建立的牌局不一致",
+            expected=game_id,
+            actual=state.game_id,
+        )
+
+    position = [0]
+
+    class ComparingTeacher:
+        def __init__(self, style: str) -> None:
+            self.policy = WeightedPolicyWrapper(style)
+
+        def decide(self, observation, legal_actions):
+            step = position[0]
+            if step >= len(rows):
+                raise _ReplayMismatch(
+                    step,
+                    "action",
+                    "重播產生了原始分檔沒有的決策步",
+                )
+            decision = self.policy.decide(observation, tuple(legal_actions))
+            actual = _action_payload(decision.action)
+            expected = rows[step]["action"]
+            if actual != expected:
+                raise _ReplayMismatch(
+                    step,
+                    "action",
+                    "重播實選動作與分檔不一致",
+                    expected=expected,
+                    actual=actual,
+                )
+            position[0] += 1
+            return decision
+
+    policies = tuple(ComparingTeacher(style) for style in styles)
+    try:
+        result = play_round(state, policies, config)
+        state.assert_card_conservation(
+            config.rule_mechanics.auto_flower_replacement,
+            phase="after replayed round",
+        )
+    except _ReplayMismatch:
+        raise
+    except (AssertionError, RuntimeError, ValueError) as error:
+        raise _ReplayMismatch(
+            position[0],
+            "replay",
+            f"教師重播無法繼續：{error}",
+        ) from error
+
+    if position[0] != len(rows):
+        raise _ReplayMismatch(
+            position[0],
+            "action",
+            "重播結束時仍有未消耗的分檔決策紀錄",
+            expected=len(rows),
+            actual=position[0],
+        )
+    terminal = rows[-1]["game_metadata"]["terminal"]
+    expected_scores = terminal["result"]["scores_dict"]
+    actual_scores = {
+        str(seat): result.scores_dict[seat]
+        for seat in range(4)
+    }
+    if actual_scores != expected_scores:
+        raise _ReplayMismatch(
+            len(rows) - 1,
+            "scores",
+            "終局四家分數與原始分檔不一致",
+            expected=expected_scores,
+            actual=actual_scores,
+        )
+
+
+def verify_sampled_replays(
+    paths: str | Path | Sequence[str | Path],
+    *,
+    sample_games: int = 20,
+    random_seed: int = 0,
+    teacher_version: str = DEFAULT_TEACHER_VERSION,
+    reserved_seeds: Iterable[int] = (),
+) -> ReplayVerificationReport:
+    if type(sample_games) is not int or sample_games < 1:
+        raise ValueError("sample_games must be a positive integer")
+    if type(random_seed) is not int or random_seed < 0:
+        raise ValueError("random_seed must be a non-negative integer")
+    requested_paths = (
+        (Path(paths),)
+        if isinstance(paths, (str, Path))
+        else tuple(Path(path) for path in paths)
+    )
+    dataset_paths = _expand_dataset_paths(requested_paths)
+    report = validate_dataset(
+        dataset_paths,
+        target_decisions=1,
+        teacher_version=teacher_version,
+        reserved_seeds=reserved_seeds,
+    )
+    eligible = list(zip(
+        report.complete_game_ids,
+        report.complete_game_seeds,
+        report.complete_game_decision_counts,
+    ))
+    selected = random.Random(random_seed).sample(
+        eligible,
+        min(sample_games, len(eligible)),
+    )
+    if not selected:
+        return ReplayVerificationReport(0, 0, ())
+    selected_seeds = {game_id: seed for game_id, seed, _ in selected}
+    rows_by_game: dict[str, list[dict[str, Any]]] = {
+        game_id: [] for game_id, _, _ in selected
+    }
+    locations: dict[str, Path] = {}
+    for path in dataset_paths:
+        with path.open("r", encoding="utf-8") as stream:
+            for line_number, line in enumerate(stream, start=1):
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError as error:
+                    raise ValueError(
+                        f"invalid JSON during replay sampling: {path}:{line_number}: {error}"
+                    ) from error
+                game_id = record.get("game_id") if isinstance(record, dict) else None
+                if game_id not in selected_seeds:
+                    continue
+                if record.get("base_seed") != selected_seeds[game_id]:
+                    continue
+                rows_by_game[game_id].append(record)
+                locations[game_id] = path
+
+    issues: list[ReplayVerificationIssue] = []
+    quarantined: set[Path] = set()
+    verified_games = 0
+    for game_id, seed, expected_count in selected:
+        shard = locations.get(game_id)
+        if shard is None:
+            raise ValueError(
+                f"sampled game {game_id} disappeared while reading replay source files"
+            )
+        if shard in quarantined:
+            continue
+        if len(rows_by_game[game_id]) != expected_count:
+            mismatch = _ReplayMismatch(
+                min(len(rows_by_game[game_id]), expected_count),
+                "source",
+                "抽樣後讀取的決策筆數與初始清點結果不同",
+                expected=expected_count,
+                actual=len(rows_by_game[game_id]),
+            )
+            quarantined.add(shard)
+            issues.append(ReplayVerificationIssue(
+                shard=shard,
+                game_id=game_id,
+                seed=seed,
+                step=mismatch.step,
+                category=mismatch.category,
+                message=str(mismatch),
+                expected=mismatch.expected,
+                actual=mismatch.actual,
+            ))
+            continue
+        try:
+            _replay_teacher_game(rows_by_game[game_id])
+        except _ReplayMismatch as error:
+            quarantined.add(shard)
+            issues.append(ReplayVerificationIssue(
+                shard=shard,
+                game_id=game_id,
+                seed=seed,
+                step=error.step,
+                category=error.category,
+                message=str(error),
+                expected=error.expected,
+                actual=error.actual,
+            ))
+        else:
+            verified_games += 1
+    return ReplayVerificationReport(
+        sampled_games=len(selected),
+        verified_games=verified_games,
+        issues=tuple(issues),
+    )
+
+
 def export_standard_sample_package(
-    dataset_path: str | Path,
+    dataset_path: str | Path | Sequence[str | Path],
     output_path: str | Path,
     report: ValidationReport,
     *,
@@ -772,24 +1230,29 @@ def export_standard_sample_package(
     if not selected_game_ids:
         raise ValueError("no complete valid games are available for the sample package")
 
-    dataset_path = Path(dataset_path)
+    dataset_paths = (
+        (Path(dataset_path),)
+        if isinstance(dataset_path, (str, Path))
+        else tuple(Path(path) for path in dataset_path)
+    )
     output_path = Path(output_path)
-    if dataset_path.resolve() == output_path.resolve():
-        raise ValueError("sample package output must not overwrite the source dataset")
+    if any(path.resolve() == output_path.resolve() for path in dataset_paths):
+        raise ValueError("sample package output must not overwrite a source dataset")
     selected = set(selected_game_ids)
     raw_samples: list[bytes] = []
     sample_records: list[dict[str, Any]] = []
-    with dataset_path.open("rb") as stream:
-        for raw_line in stream:
-            try:
-                record = json.loads(raw_line.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                continue
-            if isinstance(record, dict) and record.get("game_id") in selected:
-                raw_samples.append(
-                    raw_line if raw_line.endswith(b"\n") else raw_line + b"\n"
-                )
-                sample_records.append(record)
+    for source_path in dataset_paths:
+        with source_path.open("rb") as stream:
+            for raw_line in stream:
+                try:
+                    record = json.loads(raw_line.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    continue
+                if isinstance(record, dict) and record.get("game_id") in selected:
+                    raw_samples.append(
+                        raw_line if raw_line.endswith(b"\n") else raw_line + b"\n"
+                    )
+                    sample_records.append(record)
 
     found_game_ids = {record["game_id"] for record in sample_records}
     if found_game_ids != selected:
@@ -804,7 +1267,11 @@ def export_standard_sample_package(
     }
     manifest = {
         "package_format": "mahjong-vlog-bc-standard-sample-v1",
-        "source_dataset": dataset_path.name,
+        "source_dataset": (
+            dataset_paths[0].name
+            if len(dataset_paths) == 1
+            else [path.name for path in dataset_paths]
+        ),
         "sample_file": "samples.jsonl",
         "sample_games": len(found_game_ids),
         "sample_records": len(sample_records),
@@ -881,22 +1348,411 @@ def _parse_measured_rate(value: str) -> float:
     return rate
 
 
+def _parse_seed_list(value: str) -> tuple[int, ...]:
+    try:
+        seeds = tuple(int(item.strip()) for item in value.split(",") if item.strip())
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(
+            "reserved seeds must be comma-separated non-negative integers"
+        ) from error
+    if any(seed < 0 for seed in seeds):
+        raise argparse.ArgumentTypeError("reserved seeds must be non-negative")
+    return seeds
+
+
+def _load_reserved_seeds(path: Path) -> tuple[int, ...]:
+    text = path.read_text(encoding="utf-8")
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return _parse_seed_list(text.replace("\n", ",").replace(" ", ","))
+    if not isinstance(data, list) or any(
+        not _integer(seed, minimum=0) for seed in data
+    ):
+        raise ValueError("reserved seed file must contain a JSON array of non-negative integers")
+    return tuple(data)
+
+
+def _expand_dataset_paths(paths: Sequence[Path]) -> tuple[Path, ...]:
+    expanded: list[Path] = []
+    for path in paths:
+        if path.is_dir():
+            expanded.extend(sorted(path.rglob("*.jsonl")))
+        else:
+            expanded.append(path)
+    unique_paths = tuple(dict.fromkeys(path.resolve() for path in expanded))
+    if not unique_paths:
+        raise ValueError("no JSONL dataset files were found")
+    return unique_paths
+
+
+def _resolve_generation_rate(
+    measured_decisions_per_hour: float | None,
+    latest_batch_manifest: Path | None,
+) -> tuple[float | None, str | None]:
+    if measured_decisions_per_hour is not None:
+        if (
+            isinstance(measured_decisions_per_hour, bool)
+            or not isinstance(measured_decisions_per_hour, (int, float))
+            or not math.isfinite(measured_decisions_per_hour)
+            or measured_decisions_per_hour <= 0
+        ):
+            raise ValueError("measured_decisions_per_hour must be a positive finite number")
+        return float(measured_decisions_per_hour), "command_line_override"
+    if latest_batch_manifest is None:
+        return None, None
+
+    try:
+        manifest = json.loads(latest_batch_manifest.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError(
+            f"cannot read latest batch manifest {latest_batch_manifest}: {error}"
+        ) from error
+    production = manifest.get("production") if isinstance(manifest, dict) else None
+    rate = (
+        production.get("measured_effective_decisions_per_hour")
+        if isinstance(production, dict)
+        else None
+    )
+    if (
+        isinstance(rate, bool)
+        or not isinstance(rate, (int, float))
+        or not math.isfinite(rate)
+        or rate <= 0
+    ):
+        raise ValueError(
+            "latest batch manifest has no valid "
+            "production.measured_effective_decisions_per_hour"
+        )
+    return float(rate), str(latest_batch_manifest.resolve())
+
+
+def build_handoff_report(
+    paths: str | Path | Sequence[str | Path],
+    *,
+    target_decisions: int = 10_000_000,
+    teacher_version: str = DEFAULT_TEACHER_VERSION,
+    reserved_seeds: Iterable[int] = (),
+    measured_decisions_per_hour: float | None = None,
+    speed_source: str | None = None,
+    replay_report: ReplayVerificationReport | None = None,
+) -> dict[str, Any]:
+    if type(target_decisions) is not int or target_decisions < 1:
+        raise ValueError("target_decisions must be a positive integer")
+    requested_paths = (
+        (Path(paths),)
+        if isinstance(paths, (str, Path))
+        else tuple(Path(path) for path in paths)
+    )
+    dataset_paths = _expand_dataset_paths(requested_paths)
+    reserved = set(reserved_seeds)
+    file_reports: dict[Path, ValidationReport] = {}
+    quarantined: dict[Path, set[str]] = {}
+    readable_candidates: list[Path] = []
+
+    def isolate(path: Path, reason: str) -> None:
+        quarantined.setdefault(path, set()).add(reason)
+
+    for path in dataset_paths:
+        try:
+            file_report = _validate_dataset_file(
+                path,
+                target_decisions=target_decisions,
+            )
+        except OSError as error:
+            isolate(path, f"無法讀取：{error}")
+            continue
+        file_reports[path] = file_report
+        if file_report.error_count:
+            first_issue = (
+                f"{file_report.issues[0].category}: {file_report.issues[0].message}"
+                if file_report.issues
+                else f"{file_report.error_count} 個驗證錯誤"
+            )
+            isolate(path, first_issue)
+        versions = set(file_report.complete_game_teacher_versions)
+        if versions and versions != {teacher_version}:
+            isolate(path, f"教師版本不符：{sorted(versions)}")
+        overlaps = reserved.intersection(file_report.observed_seeds)
+        if overlaps:
+            isolate(path, f"與預留驗證集 seed 重疊：{sorted(overlaps)}")
+        if path not in quarantined:
+            readable_candidates.append(path)
+
+    game_id_files: dict[str, set[Path]] = {}
+    seed_files: dict[int, set[Path]] = {}
+    for path in readable_candidates:
+        file_report = file_reports[path]
+        for game_id in file_report.observed_game_ids:
+            game_id_files.setdefault(game_id, set()).add(path)
+        file_seed_counts = Counter(
+            seed for _, seed in file_report.observed_game_seeds
+        )
+        for seed, count in file_seed_counts.items():
+            seed_files.setdefault(seed, set()).add(path)
+            if count > 1:
+                isolate(path, f"檔內 seed {seed} 重複")
+
+    for game_id, owners in game_id_files.items():
+        if len(owners) > 1:
+            for path in owners:
+                isolate(path, f"跨檔局號重複：{game_id}")
+    for seed, owners in seed_files.items():
+        if len(owners) > 1:
+            for path in owners:
+                isolate(path, f"跨檔 seed 重複：{seed}")
+    if replay_report is not None:
+        for path in replay_report.quarantined_files:
+            resolved_path = path.resolve()
+            if resolved_path in dataset_paths:
+                for issue in replay_report.issues:
+                    if issue.shard.resolve() == resolved_path:
+                        isolate(
+                            resolved_path,
+                            f"重播失敗，局 {issue.game_id}、步號 {issue.step}："
+                            f"{issue.message}",
+                        )
+
+    normal_paths = tuple(
+        path for path in readable_candidates if path not in quarantined
+    )
+    if normal_paths:
+        aggregate = validate_dataset(
+            normal_paths,
+            target_decisions=target_decisions,
+            reserved_seeds=reserved,
+            teacher_version=teacher_version,
+        )
+        if aggregate.error_count:
+            raise RuntimeError(
+                "正常檔再次跨檔清點時仍有錯誤："
+                + "; ".join(issue.message for issue in aggregate.issues[:3])
+            )
+    else:
+        aggregate = ValidationReport(
+            records=0,
+            games=0,
+            error_count=0,
+            issues=(),
+            target_decisions=target_decisions,
+        )
+
+    if measured_decisions_per_hour is not None and (
+        isinstance(measured_decisions_per_hour, bool)
+        or not isinstance(measured_decisions_per_hour, (int, float))
+        or not math.isfinite(measured_decisions_per_hour)
+        or measured_decisions_per_hour <= 0
+    ):
+        raise ValueError("measured_decisions_per_hour must be a positive finite number")
+    rate = (
+        float(measured_decisions_per_hour)
+        if measured_decisions_per_hour is not None
+        else None
+    )
+    readable_files = [
+        {
+            "path": str(path),
+            "games": file_reports[path].complete_games,
+            "effective_decisions": file_reports[path].effective_decisions,
+        }
+        for path in normal_paths
+    ]
+    isolated_files = [
+        {"path": str(path), "reasons": sorted(reasons)}
+        for path, reasons in sorted(
+            quarantined.items(),
+            key=lambda item: str(item[0]),
+        )
+    ]
+    return {
+        "report_type": "mahjong-vlog-bc-dataset-handoff-v1",
+        "teacher_version": teacher_version,
+        "target_decisions": target_decisions,
+        "readable_normal_files": readable_files,
+        "isolated_bad_files": isolated_files,
+        "readable_file_count": len(readable_files),
+        "isolated_file_count": len(isolated_files),
+        "complete_games": aggregate.complete_games,
+        "unique_seed_count": aggregate.complete_games,
+        "effective_decisions": aggregate.effective_decisions,
+        "remaining_decisions": aggregate.remaining_decisions,
+        "measured_effective_decisions_per_hour": rate,
+        "speed_source": speed_source,
+        "estimated_remaining_hours": aggregate.remaining_decisions / rate
+        if rate is not None
+        else None,
+        "estimated_remaining_time": (
+            _format_hours(aggregate.remaining_decisions / rate)
+            if rate is not None
+            else None
+        ),
+    }
+
+
+def write_handoff_report(
+    path: str | Path,
+    report: Mapping[str, object],
+    *,
+    protected_paths: Iterable[str | Path] = (),
+) -> Path:
+    output_path = Path(path).resolve()
+    protected = {Path(item).resolve() for item in protected_paths}
+    if output_path in protected:
+        raise ValueError("handoff report must not overwrite an input dataset or manifest")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = output_path.with_name(
+        f".{output_path.name}.{uuid.uuid4().hex}.tmp"
+    )
+    try:
+        with temporary_path.open("x", encoding="utf-8", newline="\n") as stream:
+            json.dump(report, stream, ensure_ascii=False, allow_nan=False, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_path, output_path)
+    finally:
+        if temporary_path.exists():
+            temporary_path.unlink()
+    return output_path
+
+
+def top_up_dataset(
+    dataset_paths: Sequence[str | Path],
+    output_dir: str | Path,
+    *,
+    target_decisions: int = 1_000_000,
+    reserved_seeds: Iterable[int] = (),
+    teacher_version: str = DEFAULT_TEACHER_VERSION,
+    opponent_weights: dict[str, float] | None = None,
+    workers: int = 1,
+    measured_decisions_per_hour: float | None = None,
+) -> tuple[tuple[Path, ...], ValidationReport]:
+    from scripts.generate_batch_data import generate_batch_data
+    from src.rules.opponent_pool import OpponentPool
+
+    sources = tuple(Path(path).resolve() for path in dataset_paths)
+    reserved = tuple(reserved_seeds)
+    report = validate_dataset(
+        sources,
+        target_decisions=target_decisions,
+        reserved_seeds=reserved,
+        teacher_version=teacher_version,
+        measured_decisions_per_hour=measured_decisions_per_hour,
+    )
+    output_root = Path(output_dir).resolve()
+    if any(source == output_root or output_root in source.parents for source in sources):
+        raise ValueError("top-up output directory must not contain source datasets")
+    if output_root.exists() and any(output_root.iterdir()):
+        raise ValueError("top-up output directory must be empty")
+    output_root.mkdir(parents=True, exist_ok=True)
+    if report.remaining_decisions == 0:
+        return (), report
+
+    weights = opponent_weights
+    pool = OpponentPool(weights)
+    generated_files: list[Path] = []
+    round_number = 0
+    while report.remaining_decisions > 0:
+        round_number += 1
+        if report.complete_games:
+            average_decisions = (
+                report.effective_decisions / report.complete_games
+            )
+        else:
+            average_decisions = float(DEFAULT_TOP_UP_GAME_ESTIMATE)
+        game_count = min(
+            10_000,
+            max(1, ceil(report.remaining_decisions / max(average_decisions, 1.0))),
+        )
+        used_seeds = set(report.observed_seeds) | set(reserved)
+        base_seed = max(used_seeds, default=-1) + 1
+        round_dir = output_root / f"round_{round_number:03d}"
+        batch_files = generate_batch_data(
+            game_count,
+            min(game_count, 100),
+            base_seed,
+            round_dir,
+            opponent_pool=pool,
+            workers=workers,
+            teacher_version=teacher_version,
+        )
+        generated_files.extend(batch_files)
+        report = validate_dataset(
+            (*sources, *generated_files),
+            target_decisions=target_decisions,
+            reserved_seeds=reserved,
+            teacher_version=teacher_version,
+            measured_decisions_per_hour=measured_decisions_per_hour,
+        )
+        if report.remaining_decisions > 0 and not batch_files:
+            raise RuntimeError("top-up generation produced no dataset shards")
+    return tuple(generated_files), report
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="逐筆檢查 OpponentPool JSONL 是否符合 VLOG-BC 資料規範"
+        description="跨分檔清點 VLOG-BC JSONL，隔離無效對局並可整局補足目標"
     )
     parser.add_argument(
         "--version",
         action="version",
         version=f"%(prog)s DATA_GEN_VERSION {DATA_GEN_VERSION}",
     )
-    parser.add_argument("dataset", type=Path)
+    parser.add_argument("dataset", type=Path, nargs="+")
     parser.add_argument("--max-errors", type=int, default=100)
     parser.add_argument("--target-decisions", type=int, default=1_000_000)
     parser.add_argument(
+        "--teacher-version",
+        default=DEFAULT_TEACHER_VERSION,
+        help="清點時計入的唯一 strategy_version",
+    )
+    parser.add_argument(
+        "--reserved-seeds",
+        type=_parse_seed_list,
+        default=(),
+        help="預留驗證集 seed，以逗號分隔",
+    )
+    parser.add_argument(
+        "--reserved-seeds-file",
+        type=Path,
+        help="預留 seed 檔案：JSON 整數陣列或逗號／換行分隔文字",
+    )
+    parser.add_argument(
+        "--top-up",
+        action="store_true",
+        help="不足目標時以完整對局自動補足",
+    )
+    parser.add_argument(
+        "--top-up-output",
+        type=Path,
+        help="補足資料輸出目錄；必須為空目錄或不存在",
+    )
+    parser.add_argument(
+        "--opponent-pool-config",
+        type=Path,
+        help="補足資料的風格配比 JSON（style: weight）",
+    )
+    parser.add_argument("--top-up-workers", type=int, default=1)
+    parser.add_argument(
         "--measured-decisions-per-hour",
         type=_parse_measured_rate,
-        help="資料生成器 benchmark 實測有效決策／小時",
+        help="手動覆寫最近一批分檔的實測有效決策／小時",
+    )
+    parser.add_argument(
+        "--latest-batch-manifest",
+        type=Path,
+        help="讀取最新生成 Manifest 的實測速度",
+    )
+    parser.add_argument(
+        "--handoff-report",
+        type=Path,
+        help="輸出供 W13 接續使用的 JSON 總庫存交接報表",
+    )
+    parser.add_argument(
+        "--handoff-target-decisions",
+        type=int,
+        default=10_000_000,
+        help="交接報表目標有效決策筆數（預設 10,000,000）",
     )
     parser.add_argument(
         "--sample-package",
@@ -904,24 +1760,128 @@ def main(argv: list[str] | None = None) -> int:
         help="輸出標準樣本 ZIP（含原始 JSONL 與 manifest）",
     )
     parser.add_argument("--sample-games", type=int, default=3)
+    parser.add_argument(
+        "--replay-sample-games",
+        type=int,
+        default=0,
+        help="隨機抽樣並由四家教師完整重播的牌局數；0 表示略過",
+    )
+    parser.add_argument(
+        "--replay-seed",
+        type=int,
+        default=0,
+        help="重播抽樣器的固定 seed，便於重現抽樣結果",
+    )
     args = parser.parse_args(argv)
 
     try:
-        report = validate_dataset(
-            args.dataset,
-            max_errors=args.max_errors,
-            measured_decisions_per_hour=args.measured_decisions_per_hour,
-            target_decisions=args.target_decisions,
+        dataset_paths = _expand_dataset_paths(args.dataset)
+        reserved_seeds = list(args.reserved_seeds)
+        if args.reserved_seeds_file is not None:
+            reserved_seeds.extend(_load_reserved_seeds(args.reserved_seeds_file))
+        if args.top_up and args.top_up_output is None:
+            raise ValueError("--top-up requires --top-up-output")
+        if not args.top_up and args.top_up_output is not None:
+            raise ValueError("--top-up-output requires --top-up")
+        opponent_weights = None
+        if args.opponent_pool_config is not None:
+            opponent_weights = json.loads(
+                args.opponent_pool_config.read_text(encoding="utf-8")
+            )
+            if not isinstance(opponent_weights, dict):
+                raise ValueError("opponent pool config must contain a JSON object")
+        measured_rate, speed_source = _resolve_generation_rate(
+            args.measured_decisions_per_hour,
+            args.latest_batch_manifest,
         )
+        report = validate_dataset(
+            dataset_paths,
+            max_errors=args.max_errors,
+            measured_decisions_per_hour=measured_rate,
+            target_decisions=args.target_decisions,
+            reserved_seeds=reserved_seeds,
+            teacher_version=args.teacher_version,
+        )
+        replay_report = None
+        generated_files: tuple[Path, ...] = ()
+        if args.top_up and report.remaining_decisions > 0:
+            generated_files, report = top_up_dataset(
+                dataset_paths,
+                args.top_up_output,
+                target_decisions=args.target_decisions,
+                reserved_seeds=reserved_seeds,
+                teacher_version=args.teacher_version,
+                opponent_weights=opponent_weights,
+                workers=args.top_up_workers,
+                measured_decisions_per_hour=measured_rate,
+            )
+            if args.measured_decisions_per_hour is None and generated_files:
+                latest_generated_manifest = next(
+                    (
+                        parent / "manifest.json"
+                        for shard in reversed(generated_files)
+                        for parent in (shard.parent, shard.parent.parent)
+                        if (parent / "manifest.json").is_file()
+                    ),
+                    None,
+                )
+                if latest_generated_manifest is not None:
+                    measured_rate, speed_source = _resolve_generation_rate(
+                        None,
+                        latest_generated_manifest,
+                    )
+                    report = replace(
+                        report,
+                        measured_decisions_per_hour=measured_rate,
+                    )
+        if args.replay_sample_games:
+            replay_report = verify_sampled_replays(
+                (*dataset_paths, *generated_files),
+                sample_games=args.replay_sample_games,
+                random_seed=args.replay_seed,
+                teacher_version=args.teacher_version,
+                reserved_seeds=reserved_seeds,
+            )
+        if args.handoff_report is not None and measured_rate is None:
+            raise ValueError(
+                "--handoff-report requires --latest-batch-manifest, "
+                "--measured-decisions-per-hour, or newly generated top-up data"
+            )
+        handoff_data = None
+        handoff_path = None
+        if args.handoff_report is not None:
+            handoff_data = build_handoff_report(
+                (*dataset_paths, *generated_files),
+                target_decisions=args.handoff_target_decisions,
+                teacher_version=args.teacher_version,
+                reserved_seeds=reserved_seeds,
+                measured_decisions_per_hour=measured_rate,
+                speed_source=speed_source,
+                replay_report=replay_report,
+            )
+            handoff_path = write_handoff_report(
+                args.handoff_report,
+                handoff_data,
+                protected_paths=(
+                    *dataset_paths,
+                    *((args.latest_batch_manifest,) if args.latest_batch_manifest else ()),
+                    *generated_files,
+                    *(
+                        parent / "manifest.json"
+                        for shard in generated_files
+                        for parent in (shard.parent, shard.parent.parent)
+                    ),
+                ),
+            )
         package_path = None
         if args.sample_package is not None:
             package_path = export_standard_sample_package(
-                args.dataset,
+                (*dataset_paths, *generated_files),
                 args.sample_package,
                 report,
                 sample_games=args.sample_games,
             )
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, RuntimeError) as error:
         parser.exit(2, f"驗證無法執行：{error}\n")
 
     print(
@@ -929,6 +1889,11 @@ def main(argv: list[str] | None = None) -> int:
         f"錯誤 {report.error_count:,}。"
     )
     print(f"完整有效對局：{report.complete_games:,} 局")
+    print(f"約定教師版本：{args.teacher_version}")
+    print(
+        f"跨檔重複決策鍵：{report.duplicate_decisions:,}；"
+        f"與預留驗證集重疊 seed：{len(report.reserved_seed_overlaps):,}"
+    )
     print(
         "有效決策筆數（(game_id, decision_id) 去重）："
         f"{report.effective_decisions:,} 筆"
@@ -953,6 +1918,37 @@ def main(argv: list[str] | None = None) -> int:
         )
     if package_path is not None:
         print(f"標準樣本包：{package_path.resolve()}")
+    if handoff_data is not None and handoff_path is not None:
+        print(
+            f"W13 交接：可讀正常檔 {handoff_data['readable_file_count']:,} 個；"
+            f"隔離壞檔 {handoff_data['isolated_file_count']:,} 個"
+        )
+        print(
+            f"總有效筆數 {handoff_data['effective_decisions']:,}；"
+            f"距離目標尚缺 {handoff_data['remaining_decisions']:,} 筆"
+        )
+        print(
+            "預估剩餘工時："
+            f"{handoff_data['estimated_remaining_time'] or '無法估算'}"
+        )
+        print(f"交接報表：{handoff_path}")
+    if replay_report is not None:
+        print(
+            f"教師重播抽樣：{replay_report.sampled_games:,} 局；"
+            f"一致：{replay_report.verified_games:,} 局；"
+            f"隔離分檔：{len(replay_report.quarantined_files):,} 個。"
+        )
+        for issue in replay_report.issues:
+            print(
+                f"[隔離檔] {issue.shard}；局 {issue.game_id}、seed {issue.seed}、"
+                f"步號 {issue.step}（{issue.category}）：{issue.message}"
+            )
+            if issue.expected is not None or issue.actual is not None:
+                print(f"  預期：{issue.expected!r}")
+                print(f"  重播：{issue.actual!r}")
+    if generated_files:
+        print(f"整局補足分檔：{len(generated_files):,} 個")
+        print(f"補足輸出目錄：{args.top_up_output.resolve()}")
     for issue in report.issues:
         location = f"line {issue.line}" if issue.line is not None else "dataset"
         if issue.game_id:
@@ -961,7 +1957,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  修正建議：{issue.recommendation}")
     if report.error_count > len(report.issues):
         print(f"其餘 {report.error_count - len(report.issues):,} 個錯誤未列出。")
-    if report.valid:
+    if report.valid and (replay_report is None or not replay_report.issues):
         print(
             f"通過：動作皆屬於合法清單，觀測編碼為 {FEATURE_SIZE} 維，"
             f"規則版本 {RULESET_VERSION}、資料生成版本 {DATA_GEN_VERSION}，"

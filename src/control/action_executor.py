@@ -130,6 +130,7 @@ class _Refusal(NamedTuple):
     code: str
     message: str
     stop: bool
+    sent: int = 0
 
 
 def _guard_and_click(
@@ -160,6 +161,14 @@ def _guard_and_click(
             return _Refusal(ERR_CAPTURE_FAILED, f"{prefix}無法擷取畫面，已拒絕點擊", True)
 
     if not controller.click(*screen_point):
+        interruption = getattr(controller, "last_interruption", None)
+        if interruption is not None:
+            return _Refusal(
+                interruption.code,
+                f"{prefix}點擊中斷，已送出 {interruption.sent} 下，狀態={controller.state.value}",
+                bool(interruption.sent) or interruption.code == ERR_WINDOW_NOT_FOREGROUND,
+                interruption.sent,
+            )
         return _Refusal(
             ERR_CONTROLLER_NOT_RUNNING,
             f"{prefix}controller 狀態為 {controller.state.value}，已拒絕點擊",
@@ -204,6 +213,7 @@ def execute_action(
 
     plan: PlannedClicks | None = None
     clicks_done = 0  # 完成的「步驟」數（重試不增加）
+    partial_click = False  # 雙擊只有第一下送出時，仍須計入 UI 動作，但不算步驟完成。
     attempts: list[dict[str, Any]] = []  # 每一次觀察（含 phase），寫進事件 metadata
     step_results: list[VerifyResult] = []  # 每一步最後採用的驗證結果
     retry_count = 0
@@ -261,6 +271,7 @@ def execute_action(
                 verification_roi=verification_roi,
             )
             if refusal is not None:
+                partial_click = refusal.sent > 0
                 error_code, error_message = refusal.code, refusal.message
                 should_stop = should_stop or refusal.stop
                 break
@@ -310,6 +321,8 @@ def execute_action(
                     verification_roi=verification_roi, prefix="重試前，",
                 )
                 if refusal is not None:
+                    if refusal.sent:
+                        retry_count += 1
                     error_code, error_message = refusal.code, refusal.message
                     should_stop = should_stop or refusal.stop
                     aborted = True
@@ -357,7 +370,7 @@ def execute_action(
         started_at=started_at,
         finished_at=datetime.now(timezone.utc),
         success=success,
-        ui_action_executed=clicks_done > 0,
+        ui_action_executed=clicks_done > 0 or partial_click,
         state_verified=verified,
         latency_ms=latency_ms,
         retry_count=retry_count,
