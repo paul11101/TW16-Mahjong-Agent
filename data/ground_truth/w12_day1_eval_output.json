@@ -146,6 +146,7 @@
       ],
       "pred_buttons": [
         "btn_gang",
+        "btn_gang",
         "btn_pass"
       ],
       "missed_buttons": [],
