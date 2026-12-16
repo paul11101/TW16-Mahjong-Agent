@@ -47,6 +47,7 @@ def execute_discard(
     verifier: Any | None = None,
     retry: Any | None = None,
     already_done: Callable[[], bool] | None = None,
+    confirm_unstable: Callable[[], bool] | None = None,
 ) -> tuple[ActionReceipt, ClickPlan | None]:
     """執行一次出牌點擊，回傳 (回執, 點擊計畫)。計畫失敗時第二個值為 None。"""
 
@@ -68,6 +69,6 @@ def execute_discard(
         foreground_check=foreground_check,
         verifier=verifier,
         retry=retry,
-        already_done=already_done,
+        already_done=already_done, confirm_unstable=confirm_unstable,
     )
     return receipt, (planned.detail if planned is not None else None)

@@ -6,6 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 
 import cv2
+import numpy as np
 import pytest
 
 from src.common.schemas import ActionType
@@ -13,7 +14,7 @@ from src.control.action_executor import RetryPolicy
 from src.control.game_runner import PHASE_MY_TURN, PHASE_REACTION, Snapshot
 from src.control.model_adapter import ModelPolicy, TorchScriptBackend
 from src.control.mouse import RepeatClickMouse
-from src.control.vision_adapter import DetectorVision
+from src.control.vision_adapter import DetectorVision, boxes_from_buttons
 from src.control.vision_kong import confirmed_button
 from src.perception.detector import MahjongDetector
 from src.rules.game_state import Meld
@@ -58,10 +59,23 @@ def play(before, fresh, after, melds, action="kong_4", *, confirm=True, policy=N
     return result, mouse.clicks, runner.controller, lambda: turns[phase](snap)
 
 
+@pytest.mark.parametrize("name", ["btn_chi", "btn_peng", "btn_gang"])
+def test_visible_meld_button_default(name):
+    """真人桌顯示即代表可用；有提供狀態時只接受布林 True。"""
+    button = {"name": name, "bbox": (263, 39, 30, 20)}
+    assert boxes_from_buttons([button])[0].enabled
+    for value in (True, False, None, 1, "false"):
+        box, = boxes_from_buttons([{**button, "enabled": value}])
+        assert box.enabled is (value is True)
+
+
+@pytest.mark.parametrize("explicit", [True, False])
 @pytest.mark.parametrize("kind,source", [("ming", 2), ("an", 0), ("jia", 1)])
-def test_one_click_and_confirmed_replacement(kind, source):
+def test_one_click_and_confirmed_replacement(kind, source, explicit):
     """槓鈕用重拍後座標單點，加槓不得重複增加副露組數。"""
     before, after, melds = example(kind)
+    if not explicit:
+        before["action_buttons"][0].pop("enabled")
     fresh = deepcopy(before)
     fresh["action_buttons"][0]["bbox"] = (270, 39, 30, 20)
     result, clicks, _, _ = play(before, fresh, [after, after], melds)
@@ -79,7 +93,7 @@ def test_ambiguous_button_never_clicks(kind, issue):
     fresh = deepcopy(before)
     button = fresh["action_buttons"][0]
     if issue == "unknown":
-        button.pop("enabled")
+        button["enabled"] = None
     elif issue == "disabled":
         button["enabled"] = False
     elif issue == "weak":
@@ -150,32 +164,86 @@ def test_decline_ming_can_pass():
     assert result.success and clicks == [(332, 56)] and not melds
 
 
+@pytest.mark.parametrize("flags, expected", [
+    ({}, "btn_peng"),
+    ({"confidence": 0.99}, "btn_gang"),
+    ({"low_confidence": True}, "btn_gang"),
+    ({"enabled": False}, "btn_gang"),
+    ({"enabled": True}, "btn_gang"),
+])
+def test_recheck_peng_preserves_uncertain_or_explicit_state(tmp_path, flags, expected):
+    """碰模板完全吻合仍須有足夠分差，且不覆蓋低信心或已標記狀態。"""
+    detector = MahjongDetector(template_dir=str(tmp_path))
+    template = np.random.default_rng(5).integers(0, 256, (60, 60, 3), dtype=np.uint8)
+    detector.templates["btn_peng"] = template
+    gray = detector._small_gray(cv2.resize(template, (30, 30), interpolation=cv2.INTER_AREA), 1.0)
+    original = {"name": "btn_gang", "bbox": (100, 50, 30, 30), "confidence": 0.76, **flags}
+    buttons = [original.copy()]
+    detector._recheck_peng(buttons, gray, {"left": 100, "top": 50}, 990, 1.0)
+    assert buttons[0]["name"] == expected
+    assert buttons[0]["bbox"] == original["bbox"]
+    if expected == "btn_gang":
+        assert buttons == [original]
+
+
+@pytest.mark.needs_data
+@pytest.mark.parametrize("hide, expected", [
+    (None, ["btn_peng", "btn_gang", "btn_pass"]),
+    ("gang", ["btn_peng", "btn_pass"]),
+    ("peng", ["btn_gang", "btn_pass"]),
+])
+def test_native_peng_and_gang(hide, expected):
+    """原圖的碰、槓應分開辨識，遮掉其中一顆也不能將另一顆誤分類。"""
+    path = Path("data/raw/game_stream_02/frame_00013.png")
+    if not path.is_file():
+        pytest.skip("未提供真人桌原始畫面")
+    frame = cv2.imread(str(path))
+    if hide:
+        left = 2175 if hide == "gang" else 1825
+        frame[1040:1410, left:left + 350] = 0
+    buttons = MahjongDetector().detect_controls(frame)["action_buttons"]
+    assert [b["name"] for b in buttons] == expected
+    assert all(b.get("enabled") is not True for b in buttons if b["name"] == "btn_gang")
+
+
 @pytest.mark.needs_data
 def test_saved_prompt_native_and_normalized():
-    """以已存的真實畫面比對兩種尺寸，模板命中本身不能授權點擊。"""
+    """同一張存檔重播兩次，驗證按鈕可用與畫面穩定是兩個條件。"""
     path = Path("data/raw/game_stream_02/frame_00013.png")
     if not path.is_file():
         pytest.skip("未提供真人桌原始畫面")
     vision = DetectorVision(MahjongDetector(), scan_reaction_target=True)
-    data = vision.detect(cv2.imread(str(path)))
+    frame = cv2.imread(str(path))
+    data = vision.detect(frame)
     boxes = vision.button_boxes()
     assert {b.action for b in boxes} == {"pong", "kong", "pass"}
     assert data["reaction_target"]["tile"] == 19
     assert data["reaction_target"]["player_id"] == 1
     gang, = [b for b in boxes if b.action == "kong"]
+    pong, = [b for b in boxes if b.action == "pong"]
+    assert 1830 <= pong.center[0] <= 2160 and pong.enabled and gang.enabled
     assert 2190 <= gang.center[0] <= 2505 and 1060 <= gang.center[1] <= 1390
-    assert not confirmed_button({**data, "action_buttons": [
-        {k: v for k, v in b.items() if k != "enabled"} for b in data["action_buttons"]
-    ]}, boxes)
+    assert not data["verification"]["is_stable"] and not confirmed_button(data, boxes)
+    stable = vision.detect(frame)
+    assert stable["verification"]["is_stable"]
+    assert confirmed_button(stable, vision.button_boxes())
+    disabled = deepcopy(stable)
+    for button in disabled["action_buttons"]:
+        if button["name"] == "btn_gang":
+            assert "enabled" not in button
+            button["enabled"] = False
+    assert not confirmed_button(disabled, vision.button_boxes())
 
 
 @pytest.mark.parametrize("kind", ["an", "ming"])
-@pytest.mark.parametrize("enabled", [True, None])
+@pytest.mark.parametrize("enabled", [True, "missing", None, False])
 def test_real_loop_auto_melds(monkeypatch, tmp_path, kind, enabled):
-    """從正式入口驗證既有參數、單點、日誌及未知按鈕暫停，不碰實機。"""
+    """從正式入口驗證缺欄位可單點，停用或無效狀態暫停，不碰實機。"""
     before, after, _ = example(kind)
-    if enabled is None:
+    if enabled == "missing":
         before["action_buttons"][0].pop("enabled")
+    else:
+        before["action_buttons"][0]["enabled"] = enabled
     points = setup_loop(
         monkeypatch, tmp_path, [before, after], "--auto-melds", "--full-verify",
         "--max-steps", "1", "--trace", "--pause-timeout", "0.01", "--poll", "0.005",
@@ -186,7 +254,7 @@ def test_real_loop_auto_melds(monkeypatch, tmp_path, kind, enabled):
     trace, = tmp_path.glob("*.trace.jsonl")
     header, step = map(json.loads, trace.read_text(encoding="utf-8").splitlines())
     assert header["venue"] == "real_table"
-    if enabled:
+    if enabled is True or enabled == "missing":
         assert points == [(283, 56)]
         assert step["state_verified"] and step["executed_action_id"] == "kong_4"
         assert step["retry_count"] == 0

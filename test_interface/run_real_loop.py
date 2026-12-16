@@ -32,6 +32,7 @@ from src.control.game_runner import GameRunner, PHASE_REACTION
 from src.control.hotkeys import DEFAULT_BINDINGS, HotkeyWatcher
 from src.control.mouse import CountingMouse, MouseController, RepeatClickMouse
 from src.control.pipeline import EventIds
+from src.control.real_round import RoundRecorder, configure_recording
 from src.control.state_guard import StateGuard
 from src.control.tile_mapper import TileMapper
 from src.control.vision_adapter import (
@@ -89,13 +90,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--idle-timeout", type=float, default=90.0, help="多久沒輪到自己就暫停（0 = 不限）")
     parser.add_argument("--pause-timeout", type=float, default=120.0)
     parser.add_argument("--no-hotkeys", action="store_true")
+    parser.add_argument("--record-round", action="store_true", help="收集完整真人桌模型輸入，結算後確認淨分")
+    parser.add_argument("--table-id", help="同桌沿用同一代號，與模型組約定訓練或保留桌")
     add_policy_args(parser)
     add_trace_args(parser, venue="real_table")
     return parser
 
 
 def main() -> int:
-    args = build_parser().parse_args()
+    parser = build_parser()
+    args = parser.parse_args()
+    configure_recording(parser, args)
     desktop_winds = DesktopWinds(dealer=args.dealer, round_wind=args.round_wind)
 
     if args.policy == "baseline":
@@ -109,13 +114,20 @@ def main() -> int:
             return 1
         print(f"模型 {policy.strategy_version} 已載入。", flush=True)
 
+    if args.record_round:
+        print(f"收集真人桌 {args.table_id.strip()}。請從發牌前啟動，結算後回到終端機輸入本局淨分。")
     session = open_session(args)
     if session is None:
         return 1
     game_id = "realloop_" + datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     record_path = f"{args.log_dir}/{game_id}.game.json"
+    recorder = None
+    if args.record_round:
+        recorder = RoundRecorder(policy, args.log_dir, game_id, args.table_id)
+        policy = recorder
     vision = DetectorVision(
         MahjongDetector(template_dir=args.templates), scan_reaction_target=args.auto_melds,
+        scan_record_targets=args.record_round,
     )
     own_melds = [] if args.auto_melds else None
     raw_mouse = MouseController(duration=args.move_duration, hover_delay=args.hover_delay)
@@ -193,6 +205,7 @@ def main() -> int:
                 confirm=not args.no_confirm, min_confidence=args.min_conf,
                 refresh_attempts=args.refresh_attempts,
                 click_reactions=not args.no_react,
+                record_round=args.record_round,
                 own_melds=own_melds,
                 single_click=lambda: single_button_click(repeat_mouse),
                 debug_dir=args.log_dir,
@@ -210,6 +223,8 @@ def main() -> int:
             tracer = make_tracer(args, game_id, controller.capture, policy)
             if tracer is not None:
                 turns = tracer.wrap_all(turns)
+            if recorder is not None:
+                turns = {phase: recorder.wrap(fn) for phase, fn in turns.items()}
             pause_count = 0
 
             def on_pause(error):
@@ -277,6 +292,12 @@ def main() -> int:
     print(f"JSONL：{args.log_dir}/{game_id}.jsonl")
     print(f"可回放紀錄：{record_path}")
     print(f"  查看：python -m src.control.game_runner {record_path}")
+    if recorder is not None:
+        try:
+            recorder.finish(s)
+        except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
+            print(f"未產生可交付的 round：{exc}。請保留原始紀錄，勿提交草稿。")
+            return 1
     return 0 if s.finished and s.interventions == 0 else 1
 
 

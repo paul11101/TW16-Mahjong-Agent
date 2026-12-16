@@ -196,6 +196,7 @@ def execute_action(
     verification_roi: Roi | None = None,
     retry: RetryPolicy | None = None,
     already_done: Callable[[], bool] | None = None,
+    confirm_unstable: Callable[[], bool] | None = None,
 ) -> ActionOutcome:
     """執行一個動作的所有點擊，回傳 (回執, 點擊計畫)。計畫失敗時第二個值為 None。
 
@@ -204,6 +205,7 @@ def execute_action(
     verifier：src.control.verifier.Verifier（prepare / wait）；None 代表不驗證。
     verification_roi：使用 ActionVerifier 時可指定畫面像素範圍，點擊座標與驗證範圍各自獨立。
     retry：RetryPolicy；None 代表不重試。需要 verifier 才會生效（沒有驗證就不知道要不要重試）。
+    confirm_unstable：桌面出牌專用的唯讀補驗證，不進入重點流程。
     already_done：遊戲層級確認「這個動作其實已經生效了」（例如重新觀察牌桌，畫面指紋已改變）。
         像素驗證可能漏看（ROI 內剛好沒有明顯變化），這時重點會造成重複點擊；
         重點前先問 already_done，回傳 True 就視為成功、不重點。
@@ -334,6 +336,18 @@ def execute_action(
 
             if aborted:
                 break
+
+            # 初次或寬限觀察已看到變化時，只能讀取牌局；不得再送出點擊。
+            if (total == 1 and result.error == ERR_ACTION_NOT_STABLE and result.changed
+                    and confirm_unstable is not None):
+                check_start = time.perf_counter()
+                confirmed = _game_confirmed(confirm_unstable)
+                check = VerifyResult(True, confirmed, (time.perf_counter() - check_start) * 1000,
+                                     0, result.change_ratio, None if confirmed else result.error)
+                record(check, "discard_state", index)
+                if confirmed:
+                    result = check
+                    late_success = True
 
             step_results.append(result)
             if not result.verified:

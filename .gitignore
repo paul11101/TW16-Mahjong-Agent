@@ -19,9 +19,11 @@ htmlcov/
 
 # 模型檔（通常很大，不放 Git）
 models/*.pt
+models/**/*.pt
 models/*.pth
 models/*.onnx
 models/*.json
+models/**/*.json
 
 # 訓練資料（通常很大）
 # 忽略資料集與產生的資料

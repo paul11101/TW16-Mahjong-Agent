@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from src.common.schemas import ActionType
 from src.control.errors import (
     ERR_ACTION_TIMEOUT, ERR_CAPTURE_FAILED, ERR_CONTROLLER_NOT_RUNNING,
-    ERR_FRAME_SIZE_CHANGED, ERR_WINDOW_NOT_FOREGROUND,
+    ERR_FRAME_SIZE_CHANGED, ERR_STATE_MISMATCH, ERR_WINDOW_NOT_FOREGROUND,
 )
 from src.control.state_guard import check_state
 from src.control.verifier import VerifyResult
@@ -24,12 +24,12 @@ def kong_buttons(data):
 
 
 def confirmed_button(data, boxes):
-    """只接受視覺端明確標為可用且通過位置檢查的唯一槓鈕。"""
+    """真人桌槓鈕顯示即代表可用，仍須核對原始狀態、唯一性、位置及穩定度。"""
     raw = kong_buttons(data)
     visible = [b for b in boxes if b.action == "kong" and b.enabled]
     return (
         len(raw) == len(visible) == 1
-        and raw[0].get("enabled") is True
+        and raw[0].get("enabled", True) is True
         and not raw[0].get("low_confidence")
         and raw[0].get("confidence", 0) >= MIN_MELD_BUTTON_CONFIDENCE
         and visible[0].w > 0 and visible[0].h > 0
@@ -92,6 +92,46 @@ class ExpectedKong:
         if max(visible.values()) > 4:
             return None
         return next(iter(counts - base))
+
+
+class CancelKongVerifier(MeldVerifier):
+    """取消槓提示後連續兩幀仍是同一手牌和我方回合，才交回新的出牌座標。"""
+
+    def wait(self, timeout=None):
+        """只讀取取消結果；提示未消失或狀態不符時禁止重送。"""
+        started = self.clock()
+        guard = getattr(self.base_verifier, "region_guard", None)
+        polls = 0
+
+        def finish(error=None):
+            """沿用共用執行器的回執。"""
+            return VerifyResult(error is None, error is None, (self.clock() - started) * 1000,
+                                polls, 0.0, error)
+
+        for _ in range(2):
+            self.sleep(self.poll_interval)
+            if not self.controller.is_running:
+                return finish(ERR_CONTROLLER_NOT_RUNNING)
+            if self.foreground_check and not self.foreground_check():
+                return finish(ERR_WINDOW_NOT_FOREGROUND)
+            if guard and not guard():
+                return finish(ERR_FRAME_SIZE_CHANGED)
+            frame = self.controller.capture()
+            polls += 1
+            if frame is None:
+                return finish(ERR_CAPTURE_FAILED)
+            if self.frame_size and (frame.shape[1], frame.shape[0]) != self.frame_size:
+                return finish(ERR_FRAME_SIZE_CHANGED)
+            # 取消不是副露，不可沿用前一幀的按鈕或牌框。
+            data = self.vision.detect(frame)
+            boxes = boxes_from_cards(data.get("hand_cards", ()), self.vision.last_back)
+            if (not data.get("is_my_turn") or data.get("is_animating") or data.get("in_settlement")
+                    or data.get("action_buttons") or needs_recapture(data)
+                    or not all(b.confidence >= self.min_confidence for b in boxes)
+                    or Counter(b.tile for b in boxes) != Counter(self.expected)):
+                return finish(ERR_STATE_MISMATCH)
+        self.boxes = boxes
+        return finish()
 
 
 class KongVerifier(MeldVerifier):
