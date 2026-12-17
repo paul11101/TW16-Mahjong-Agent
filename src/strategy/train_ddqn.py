@@ -140,6 +140,30 @@ def train_batch(
     return loss.item()
 
 
+# 交替收集自我對弈與對手池經驗，模型更新時機由呼叫端決定。
+def collect_episode(
+        online: QNetwork, pool: OpponentPool, seed: int, episode: int,
+) -> tuple[int, str, tuple[SelfPlayTransition, ...]]:
+    seat = (episode // 2) % 4
+    learner = DDQNPolicy(online, Random(seed))
+    policies: list[VersionedStrategy] = [learner] * 4
+    mode = "self_play"
+
+    # 自我對弈與對手池交替進行，對手池的四局各由模型坐不同座位。
+    if episode % 2 == 1:
+        mode = "opponent_pool"
+        _, bots = pool.create_policies(seed)
+        policies = list(bots)
+        policies[seat] = learner
+
+    _, steps = record_transitions(EvaluationGame(seed, seat), policies)
+
+    # 自我對弈收四座經驗，對手池只收模型座位的經驗。
+    if mode == "opponent_pool":
+        steps = tuple(step for step in steps if step.record.observation.seat == seat)
+    return seat, mode, steps
+
+
 def main() -> None:
     start_seed = 110_000
     batch_size = 64
@@ -160,26 +184,9 @@ def main() -> None:
 
     for episode in range(episodes):
         seed = start_seed + episode
-        seat = (episode // 2) % 4
-        learner = DDQNPolicy(online, Random(seed))
-        policies: list[VersionedStrategy] = [learner] * 4
-        mode = "self_play"
-
-        # 自我對弈與對手池交替進行，對手池的四局各由模型坐不同座位。
-        if episode % 2 == 1:
-            mode = "opponent_pool"
-            _, bots = pool.create_policies(seed)
-            policies = list(bots)
-            policies[seat] = learner
-
-        _, steps = record_transitions(EvaluationGame(seed, seat), policies)
-
-        # 自我對弈收四座經驗，對手池只收模型座位的經驗。
-        if mode == "opponent_pool":
-            steps = tuple(step for step in steps if step.record.observation.seat == seat)
+        seat, mode, steps = collect_episode(online, pool, seed, episode)
         if not steps:
             raise ValueError(f"牌局 {seed} 沒有模型決策")
-
         batch = sampler.sample(steps, min(batch_size, len(steps)))
         loss = train_batch(online, target, optimizer, batch)
         update = episode + 1

@@ -34,8 +34,7 @@ class ActionPolicy:
         return replace(decision, candidate_evaluations=evaluations)
 
     # 統一處理胡牌、反應與棄牌，候選分數僅供診斷
-    def _select_action(self, observation: Observation, legal_actions: LegalActions) -> Decision:
-        actions = tuple(legal_actions)
+    def _select_action(self, observation: Observation, actions: LegalActions) -> Decision:
         if not actions:
             raise ValueError("legal_actions cannot be empty")
         for action in actions:
@@ -51,19 +50,12 @@ class ActionPolicy:
         if not 0 <= observation.seat < 4:
             raise ValueError("invalid player seat")
 
-        discard_actions = [a for a in actions if a.action == ActionType.DISCARD]
-        has_meld_action = any(
-            a.action in (ActionType.CHI, ActionType.PONG, ActionType.KONG) for a in actions
-        )
-
-        # 吃碰槓與 PASS 繼續交給既有反應策略
-        if has_meld_action:
+        # 反應策略已比較過棄牌，直接採用合法結果。
+        if any(a.action in (ActionType.CHI, ActionType.PONG, ActionType.KONG) for a in actions):
             decision = self.reaction_policy.decide(observation, actions)
-            self._check_legal_decision(decision, actions)
-            if decision.action.action != ActionType.DISCARD:
-                return decision
+            return self._check_legal_decision(decision, actions)
 
-        # 棄牌繼續使用公開資訊 Baseline
+        discard_actions = [a for a in actions if a.action == ActionType.DISCARD]
         if discard_actions:
             calculator = MeldShantenCalculator(len(observation.melds[observation.seat]))
             decision = BaselineV05Policy(calculator).decide(observation, discard_actions)

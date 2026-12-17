@@ -32,6 +32,16 @@ def simulate_kong(
     return tuple(cards), meld_increase
 
 
+# 槓牌決策和候選說明共用補牌前的向聽數與有效進張。
+def evaluate_kong(
+        remaining: tuple[Tile, ...], meld_count: int, tile: Tile | None,
+) -> tuple[int, tuple[Tile, ...]]:
+    calculator = MeldShantenCalculator(meld_count)
+    shanten = calculator.calculate(remaining)
+    draws = effective_draws(remaining, calculator, current_shanten=shanten)
+    return shanten, tuple(t for t in draws if t != tile)
+
+
 # 槓牌只比較補牌前的已知牌形，未知補牌不計入收益
 class KongEfficiencyPolicy:
     strategy_version = "kong_efficiency_v2"
@@ -87,10 +97,7 @@ class KongEfficiencyPolicy:
                     remaining, increase = simulate_kong(observation.hand, action, own_melds)
                 except ValueError:
                     continue
-                next_calculator = MeldShantenCalculator(meld_count + increase)
-                shanten = next_calculator.calculate(remaining)
-                draws = effective_draws(remaining, next_calculator, current_shanten=shanten)
-                draws = tuple(t for t in draws if t != action.tile)
+                shanten, draws = evaluate_kong(remaining, meld_count + increase, action.tile)
                 candidate = quality(shanten, draws)
 
                 # 有其他選擇時，不主動槓成沒有有效進張的牌形

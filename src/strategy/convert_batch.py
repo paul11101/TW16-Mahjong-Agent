@@ -2,7 +2,7 @@ import argparse
 import json
 from collections.abc import Iterator
 from contextlib import closing
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from pydantic import TypeAdapter
 
@@ -33,15 +33,21 @@ def validate_action_tiles(action: dict) -> None:
         raise ValueError("tiles 必須是有效牌號的清單")
 
 
-def decode_record(row: dict, teacher: str) -> DecisionRecord:
-    if row["data_gen_version"] != DATA_GEN_VERSION:
-        raise ValueError(f"資料生成版本不符：{row['data_gen_version']}")
+# 盤點和轉檔共用來源檢查，不必為統計重建整個牌面。
+def validate_source(row: dict, teacher: str) -> tuple[int, str]:
     if row["strategy_version"] != teacher:
         raise ValueError(f"教師版本不符：預期 {teacher}，實際 {row['strategy_version']}")
 
     seed = row["base_seed"]
     if type(seed) is not int or seed < 0:
         raise ValueError("base_seed 必須是非負整數")
+    return seed, validate_record_ruleset_version(row)
+
+
+def decode_record(row: dict, teacher: str) -> DecisionRecord:
+    if row["data_gen_version"] != DATA_GEN_VERSION:
+        raise ValueError(f"資料生成版本不符：{row['data_gen_version']}")
+    seed, rule_version = validate_source(row, teacher)
 
     candidates = row["legal_actions"]
     if not isinstance(candidates, list):
@@ -66,9 +72,73 @@ def decode_record(row: dict, teacher: str) -> DecisionRecord:
         legal_actions=actions,
         decision=Decision(action=actions[selected], score=0.0, reason="規則牌譜"),
         strategy_version=teacher,
-        rule_version=validate_record_ruleset_version(row),
+        rule_version=rule_version,
         wall_seed=seed,
     )
+
+
+def read_json(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def _shard_index(manifest: dict) -> dict:
+    if manifest["teacher"]["version"] != W11_TEACHER:
+        raise ValueError("分檔教師版本不符")
+    index = {}
+    for row in manifest["shards"]:
+        path = PureWindowsPath(row["file"])
+        name = path.as_posix()
+        if path.anchor or ".." in path.parts or not path.name or name in index:
+            raise ValueError(f"無效或重複的分檔路徑：{name}")
+        index[name] = row
+    return index
+
+
+def approved_shards(data: Path) -> dict:
+    base, extra = data / "raw_million_shards", data / "raw_10m_shards"
+    old = read_json(base / "validation_summary.json")
+    files = {name: (base, row) for name, row in _shard_index(old).items()}
+    if old["delivery_ready"] is not True or len(files) != old["sha256_verified_shards"]:
+        raise ValueError("W12 驗證清單不符")
+    if not extra.exists():
+        return files
+
+    report = read_json(extra / "handoff.json")
+    manifest = read_json(extra / "manifest.json")
+    index = _shard_index(manifest)
+    if report["teacher_version"] != W11_TEACHER:
+        raise ValueError("交接教師版本不符")
+
+    # 交接路徑來自不同電腦，按最長的相對路徑比對。
+    known = index.keys() | files.keys()
+
+    def match(row):
+        parts = PureWindowsPath(row["path"]).parts
+        for i in range(len(parts)):
+            name = "/".join(parts[i:])
+            if name in known:
+                return name
+        return None
+
+    rejected = {match(r) for r in report["isolated_bad_files"]}
+    for name in rejected:
+        files.pop(name, None)
+    rows = report["readable_normal_files"]
+    accepted = {match(r): r for r in rows}
+    if len(accepted) != report["readable_file_count"] or len(accepted) != len(rows):
+        raise ValueError("交接分檔數不符或重複")
+    for name, row in accepted.items():
+        if name not in index or name in rejected:
+            raise ValueError(f"交接檔缺漏或已隔離：{row['path']}")
+        item = index[name]
+        if (row["games"], row["effective_decisions"]) != (
+                item["complete_games"], item["effective_decisions"]):
+            raise ValueError(f"交接局數或筆數不符：{name}")
+        if name in files and files[name][1]["sha256"] != item["sha256"]:
+            raise ValueError(f"同名分檔 SHA-256 改變：{name}")
+        if name not in files or (extra / name).is_file():
+            files[name] = (extra, item)
+    return files
 
 
 def convert_batch(source: Path, output: Path, teacher: str = W11_TEACHER) -> int:

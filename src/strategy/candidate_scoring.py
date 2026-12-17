@@ -2,8 +2,8 @@ from dataclasses import replace
 
 from src.common.schemas import ActionType
 
-from .interfaces import CandidateEvaluation, LegalAction, LegalActions, Observation, Tile   
-from .kong_policy import simulate_kong
+from .interfaces import CandidateEvaluation, LegalAction, LegalActions, Observation
+from .kong_policy import evaluate_kong, simulate_kong
 from .meld_policy import MeldShantenCalculator, evaluate_meld_details
 from .public_features import extract_public_features
 from .tile_efficiency import effective_draws, evaluate_discard
@@ -52,30 +52,8 @@ def _score_action(
     elif kind == ActionType.KONG:
         own_melds = observation.melds[observation.seat]
 
-        remaining, meld_increase = simulate_kong(
-            observation.hand,
-            action,
-            own_melds,
-        )
-
-        next_calculator = MeldShantenCalculator(
-            len(own_melds) + meld_increase
-        )
-
-        # 只評估補牌前已知的手牌，不猜測補牌結果
-        shanten = next_calculator.calculate(remaining)
-        draws = effective_draws(
-            remaining,
-            next_calculator,
-            current_shanten=shanten,
-        )
-
-        # 四張槓牌已經使用完畢，不能再算成有效進張
-        draws = tuple(
-            tile for tile in draws
-            if tile != action.tile
-        )
-
+        remaining, increase = simulate_kong(observation.hand, action, own_melds)
+        shanten, draws = evaluate_kong(remaining, len(own_melds) + increase, action.tile)
         phase = (
             f"kong_type = {action.kong_type}, "
             f"replacement_draw = pending"

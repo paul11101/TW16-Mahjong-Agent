@@ -13,11 +13,10 @@ from src.control.step_trace import load_trace
 from src.control.util import atomic_write_json
 from src.rules.opponent_pool import OpponentPool
 from .dataset_builder import DecisionRecord, record_to_sample
-from .evaluation_plan import EvaluationGame
 from .interfaces import Decision, LegalAction, Observation
 from .ruleset_validation import validate_ruleset_version
-from .self_play import SelfPlayTransition, record_transitions
-from .train_ddqn import DDQNPolicy, make_q_networks, train_batch
+from .self_play import build_transitions
+from .train_ddqn import collect_episode, make_q_networks, train_batch
 from .train_vlog_bc import training_device
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -103,11 +102,7 @@ def read_round(path: Path):
         records.append(record)
 
     # 真人紀錄只有本座，最後一手才計入該局淨分
-    steps = [
-        SelfPlayTransition(a, b.observation, b.legal_actions, 0)
-        for a, b in zip(records, records[1:])
-    ]
-    steps.append(SelfPlayTransition(records[-1], None, (), game.score_delta))
+    steps = build_transitions(records, {game.seat: game.score_delta})
     return game.table_id.strip(), steps
 
 
@@ -139,19 +134,8 @@ def simulate(base):
     pool, steps = OpponentPool(), []
 
     for i in range(GAMES):
-        seed, seat = SEED + i, i // 2 % 4
-        player = DDQNPolicy(base, Random(seed))
-        policies = [player] * 4
-
-        # 自我對弈與既有對手池交替進行
-        if i % 2:
-            _, bots = pool.create_policies(seed)
-            policies = list(bots)
-            policies[seat] = player
-
-        _, rows = record_transitions(EvaluationGame(seed, seat), policies)
-        steps.extend(s for s in rows if i % 2 == 0 or s.record.observation.seat == seat)
-
+        _, _, rows = collect_episode(base, pool, SEED + i, i)
+        steps.extend(rows)
     return steps
 
 

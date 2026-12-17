@@ -6,36 +6,17 @@ from typing import Iterator
 from src.rules.rule import RulesetConfig
 from src.strategy.action_policy import ActionPolicy
 from src.strategy.dataset_builder import DecisionRecord, write_dataset
-from src.strategy.evaluation_game import play_round
-from src.strategy.evaluation_plan import EvaluationGame, make_game_state
-from src.strategy.interfaces import Decision, LegalActions,Observation
+from src.strategy.evaluation_plan import EvaluationGame
+from src.strategy.self_play import TableRecorder, record_round
 
-# 用 Baseline v1 當教師，把每次選牌或回應記成一筆訓練資料
-class RecordingPolicy:
+
+# 單一教師沿用四座共用的決策紀錄格式。
+class RecordingPolicy(TableRecorder):
     def __init__(self, game_id: str, seed: int, rule_version: str):
-        # 訓練標籤只需要最後選定的動作，可省去逐一計算候選分數
         self.teacher = ActionPolicy(include_candidate_scores=False)
-        self.game_id = game_id
         self.seed = seed
-        self.rule_version = rule_version
-        self.records: list[DecisionRecord] = []
+        super().__init__([self.teacher] * 4, game_id, seed, rule_version)
 
-    def decide(self, observation: Observation, legal_actions: LegalActions) -> Decision:
-        actions = tuple(legal_actions)
-        decision = self.teacher.decide(observation, actions)
-        # 保存做決定當下的觀測與合法動作，牌山種子用於重現這一局
-        self.records.append(DecisionRecord(
-            game_id=self.game_id,
-            decision_id=str(len(self.records)),
-            observation=observation,
-            legal_actions=actions,
-            decision=decision,
-            strategy_version=self.teacher.strategy_version,
-            rule_version=self.rule_version,
-            wall_seed=self.seed,
-        ))
-
-        return decision
 
 def generate_records(limit: int = 10000, start_seed: int = 10000) -> Iterator[DecisionRecord]:
     if type(limit) is not int or limit < 1:
@@ -48,13 +29,9 @@ def generate_records(limit: int = 10000, start_seed: int = 10000) -> Iterator[De
     remaining = limit
     # 每局換一個種子洗牌，相同起始種子可重現同一批決策
     for seed in count(start_seed):
-        state = make_game_state(EvaluationGame(seed, 0), config)
-        recorder = RecordingPolicy(state.game_id, seed, config.ruleset_version)
-        # 四個座位共用紀錄器，決策編號依整局的行動順序排列
-        play_round(state, [recorder] * 4, config)
-
-        # 最後一局只取還缺的筆數，讓輸出剛好達到指定數量
-        batch = recorder.records[:remaining]
+        teacher = ActionPolicy(include_candidate_scores=False)
+        _, records = record_round(EvaluationGame(seed, 0), [teacher] * 4, config)
+        batch = records[:remaining]
         yield from batch
         remaining -= len(batch)
         if remaining == 0:

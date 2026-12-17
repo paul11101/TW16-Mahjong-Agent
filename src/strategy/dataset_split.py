@@ -1,8 +1,8 @@
 import json
 from collections import defaultdict
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
-from hashlib import sha256
 from pathlib import Path
 from random import Random
 from time import perf_counter
@@ -10,7 +10,7 @@ from time import perf_counter
 from torch.utils.data import Subset
 
 from .convert_batch import W11_TEACHER
-from .dataset_loader import DecisionDataset, ShardDataset
+from .dataset_loader import DecisionDataset, ShardDataset, reserved_splits, verified_lines
 from .generate_dataset import generate_records
 from .ruleset_validation import validate_ruleset_version
 from .training_sample import SCHEMA_VERSION, TrainingSample
@@ -98,10 +98,7 @@ def _scan_w12(manifest: Path, targets, locations=None) -> dict:
 
     config = json.loads(manifest.read_text(encoding="utf-8"))
     val, test = config["val_seeds"], config["test_seeds"]
-    reserved = set(val + test)
-    if (not val or not test or len(reserved) != len(val) + len(test)
-            or any(type(s) is not int or s < 0 for s in reserved)):
-        raise ValueError("驗證與測試牌山必須各自非空、有效且不重複")
+    reserved = set(reserved_splits(config))
 
     counts = defaultdict(int)
     game_seeds, seen = {}, set()
@@ -109,14 +106,12 @@ def _scan_w12(manifest: Path, targets, locations=None) -> dict:
 
     for index, shard in enumerate(config["shards"]):
         path = ROOT / shard["file"]
-        digest = sha256()
         line_no = 0
         offset = 0
 
         # 一次掃描同時驗證樣本、計算檔案雜湊及各牌山的決策數。
-        with path.open("rb") as stream:
+        with closing(verified_lines(path, shard["sha256"])) as stream:
             for line_no, line in enumerate(stream, 1):
-                digest.update(line)
                 try:
                     sample = TrainingSample.from_dict(json.loads(line))
                     seed = sample.wall_seed
@@ -145,8 +140,6 @@ def _scan_w12(manifest: Path, targets, locations=None) -> dict:
 
         if line_no == 0:
             raise ValueError(f"{path.name} 是空分檔")
-        if digest.hexdigest() != shard["sha256"]:
-            raise ValueError(f"{path.name} 的 SHA-256 與清單不符")
 
     elapsed = perf_counter() - started
     missing_seeds = reserved.difference(counts)
