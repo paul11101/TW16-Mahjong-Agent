@@ -1,20 +1,17 @@
 import json
-from collections import Counter
-from collections.abc import Iterator
-from contextlib import ExitStack, closing
+from contextlib import ExitStack
 from datetime import datetime
-from hashlib import sha256
-from itertools import groupby
-from operator import itemgetter
 from pathlib import Path
 
 import torch
 from torch.utils.data import Dataset
 
-from src.control.release import sha256_file
 from src.control.util import atomic_write_json
-from .convert_batch import ROOT, W11_TEACHER, approved_shards, read_json, validate_source
+from .convert_batch import ROOT, W11_TEACHER
 from .training_sample import TrainingSample
+from .validate_dataset import audit_batches, reserved_splits, verified_lines
+
+__all__ = ["DecisionDataset", "ShardDataset", "audit_w13", "reserved_splits", "verified_lines", "W11_TEACHER"]
 
 
 # 將單筆訓練樣本轉成 PyTorch 張量
@@ -89,84 +86,12 @@ class ShardDataset(_BatchDataset):
         return self.locations[index]
 
 
-# 分檔只讀一次，同步核對原始位元組。
-def verified_lines(path: Path, expected: str) -> Iterator[bytes]:
-    digest = sha256()
-    with path.open("rb") as stream:
-        for line in stream:
-            digest.update(line)
-            yield line
-    if digest.hexdigest() != expected:
-        raise ValueError(f"{path} 的 SHA-256 與清單不符")
-
-
-def reserved_splits(config: dict) -> dict[int, str]:
-    val, test = config["val_seeds"], config["test_seeds"]
-    split = {s: key for key in ("val", "test") for s in config[key + "_seeds"]}
-    if (not val or not test or len(split) != len(val) + len(test)
-            or any(type(s) is not int or s < 0 for s in split)):
-        raise ValueError("驗證與測試牌山必須各自非空、有效且不重複")
-    return split
-
-
+# 保留原有的 PyCharm 執行入口與匯入路徑。
 TARGET = 10_000_000
 
 
 def audit_w13(root: Path = ROOT) -> dict:
-    data = root / "data"
-    config = read_json(root / "configs/w12_shards.json")
-    split = reserved_splits(config)
-    first, *others = config["shards"]
-    remaining_w11 = sum(1 for _ in verified_lines(root / first["file"], first["sha256"]))
-    for item in others:
-        if sha256_file(root / item["file"]) != item["sha256"]:
-            raise ValueError(f"W12 樣本雜湊不符：{item['file']}")
-
-    sources = approved_shards(data)
-    stats = {k: {"games": 0, "styles": Counter()} for k in ("train", "val", "test")}
-    games, seeds = set(), set()
-    paths = [(p, None) for p in sorted((data / "batch_w11").rglob("vlog_bc_batch_*.jsonl"))]
-    paths.extend((folder / name, item) for name, (folder, item) in sources.items())
-
-    # 一次統計完整牌局與各教師的實際決策數。
-    for path, item in paths:
-        count = total = 0
-        lines = verified_lines(path, item["sha256"]) if item else path.open("rb")
-        with closing(lines):
-            groups = groupby(map(json.loads, lines), itemgetter("game_id", "base_seed"))
-            for (game, seed), rows in groups:
-                if game in games or seed in seeds or (item and seed in split):
-                    raise ValueError(f"局號或牌山衝突：{game}")
-                games.add(game)
-                seeds.add(seed)
-                part = stats[split.get(seed, "train")]
-                part["games"] += 1
-                count += 1
-                end = None
-                for i, row in enumerate(rows):
-                    if end is not None or row["decision_id"] != str(i):
-                        raise ValueError(f"決策步號不符：{game}")
-                    validate_source(row, W11_TEACHER)
-                    part["styles"][row["bot_style"]] += 1
-                    total += 1
-                    end = row["game_metadata"].get("terminal")
-                if not end or end["completed"] is not True or end["decision_count"] != i + 1:
-                    raise ValueError(f"非完整牌局：{game}")
-        if not count:
-            raise ValueError(f"分檔沒有完整牌局：{path}")
-        if item is None:
-            remaining_w11 -= total
-        elif (count, total) != (item["complete_games"], item["effective_decisions"]):
-            raise ValueError(f"分檔局數或筆數不符：{path}")
-    if remaining_w11 or not split.keys() <= seeds:
-        raise ValueError("W11 決策數或保留牌山不符")
-    for part in stats.values():
-        counts = part["styles"]
-        part["records"] = counts.total()
-        part["ratio"] = {k: round(v / part["records"], 6) for k, v in sorted(counts.items())}
-    gap = max(0, TARGET - stats["train"]["records"])
-    return {"teacher": W11_TEACHER, "splits": stats, "target": TARGET, "missing": gap,
-            "ready": gap == 0, "shards": {k: r["sha256"] for k, (_, r) in sources.items()}}
+    return audit_batches(root, target=TARGET)
 
 
 if __name__ == "__main__":

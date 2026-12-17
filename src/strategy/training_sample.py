@@ -1,4 +1,4 @@
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, fields
 from math import isfinite
 
 from .action_mask import ACTION_SPACE_SIZE
@@ -57,7 +57,6 @@ class TrainingSample:
         if not all(isfinite(value) for value in features):
             raise ValueError("features must contain finite numbers")
 
-
         # 遮罩沿用既有動作空間，只允許整數 0、1
         if len(mask) != ACTION_SPACE_SIZE:
             raise ValueError(f"action_mask must contain {ACTION_SPACE_SIZE} values")
@@ -72,15 +71,13 @@ class TrainingSample:
         if mask[self.action_index] != 1:
             raise ValueError("action_index must select a legal action")
 
-
         # frozen 類別在初始化時，透過此方式保存驗證後的 tuple
         object.__setattr__(self, "features", features)
         object.__setattr__(self, "action_mask", mask)
 
-
-    # 轉成可交給 JSON 編碼器的字典
+    # 欄位皆為不可變值，輸出時不必逐一複製 555 維特徵和動作遮罩。
     def to_dict(self) -> dict:
-        return asdict(self)
+        return {field.name: getattr(self, field.name) for field in fields(self)}
 
     # 讀回時要求明確版本，重新建構也會執行欄位驗證
     @classmethod

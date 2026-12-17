@@ -1,9 +1,11 @@
 from dataclasses import replace
+from unittest.mock import Mock
 
 import pytest
 
 from src.common.schemas import ActionType, CandidateScore
 from src.strategy import candidate_scoring as scoring
+from src.strategy import kong_policy, meld_policy
 from src.strategy.action_policy import ActionPolicy
 from src.strategy.interfaces import LegalAction, Observation
 from src.strategy.kong_policy import simulate_kong
@@ -470,3 +472,51 @@ def test_invalid_batch_is_rejected():
 
     with pytest.raises(TypeError, match="Observation"):
         scoring.score_candidates(object(), [action])
+
+
+# 選牌與說明共用運算，下一次決策重新計算。
+@pytest.mark.parametrize("kind, hand, melds", [
+    ("ming", MING_HAND, ()), ("an", AN_HAND, ()), ("jia", JIA_HAND, ((33, 33, 33),)),
+])
+def test_selection_reuses_kong_evaluation(monkeypatch, kind, hand, melds):
+    public = Mock(wraps=scoring.extract_public_features)
+    evaluate = Mock(wraps=scoring.evaluate_kong)
+    monkeypatch.setattr(scoring, "extract_public_features", public)
+    monkeypatch.setattr(scoring, "evaluate_kong", evaluate)
+    monkeypatch.setattr(kong_policy, "evaluate_kong", evaluate)
+
+    obs = make_observation(hand, melds)
+    kong = LegalAction("kong", ActionType.KONG, 33, (33,) * 4, kind)
+    other = LegalAction("pass", ActionType.PASS) if kind == "ming" else LegalAction("d", ActionType.DISCARD, 27)
+    policy = ActionPolicy()
+    for n in (1, 2):
+        decision = policy.decide(obs, (kong, other))
+        assert public.call_count == evaluate.call_count == n
+        assert [c.action_id for c in decision.candidate_evaluations] == ["kong", other.id]
+
+
+def test_chi_options_are_evaluated_once(monkeypatch):
+    evaluate = Mock(wraps=scoring.evaluate_meld_details)
+    monkeypatch.setattr(scoring, "evaluate_meld_details", evaluate)
+    monkeypatch.setattr(meld_policy, "evaluate_meld_details", evaluate)
+    actions = [LegalAction("pass", ActionType.PASS)]
+    for start in (3, 4, 5):
+        actions.append(LegalAction(str(start), ActionType.CHI, 5, (start, start + 1, start + 2)))
+    obs = make_observation(CHI_HAND)
+    decision = ActionPolicy().decide(obs, actions)
+    assert evaluate.call_count == 3
+    assert decision.action == ActionPolicy(include_candidate_scores=False).decide(obs, actions).action
+
+
+def test_kong_cannot_wait_for_a_fifth_tile():
+    # 七筒已槓，留下八、九筒和一對南風並沒有合法胡張。
+    melds = ((15,) * 4, (6, 7, 8), (22, 23, 24), (31,) * 3)
+    obs = make_observation((33, 17, 28, 28, 16), melds)
+    actions = [LegalAction(str(t), ActionType.DISCARD, t) for t in (16, 17, 28, 33)]
+    result = ActionPolicy().decide(obs, actions)
+    assert result.candidate_evaluations[-1].shanten == 1
+    assert result.action == ActionPolicy(include_candidate_scores=False).decide(obs, actions).action
+
+    # 同一暗手改成別的槓，七筒仍然能胡，不能沿用前一手的結果。
+    other = make_observation(obs.hand, ((14,) * 4, *melds[1:]))
+    assert ActionPolicy().decide(other, actions).candidate_evaluations[-1].shanten == 0

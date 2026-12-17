@@ -1,11 +1,12 @@
 import argparse
 import json
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import closing
 from pathlib import Path, PureWindowsPath
 
 from pydantic import TypeAdapter
 
+from src.rules.weighted_policy import BOT_STYLE_PRESETS
 from src.strategy.data_generation_version import DATA_GEN_VERSION
 from src.strategy.dataset_builder import DecisionRecord, write_dataset
 from src.strategy.interfaces import Decision, LegalAction, Observation
@@ -35,20 +36,26 @@ def validate_action_tiles(action: dict) -> None:
 
 # 盤點和轉檔共用來源檢查，不必為統計重建整個牌面。
 def validate_source(row: dict, teacher: str) -> tuple[int, str]:
+    if row["data_gen_version"] != DATA_GEN_VERSION:
+        raise ValueError(f"資料生成版本不符：{row['data_gen_version']}")
     if row["strategy_version"] != teacher:
         raise ValueError(f"教師版本不符：預期 {teacher}，實際 {row['strategy_version']}")
 
     seed = row["base_seed"]
     if type(seed) is not int or seed < 0:
         raise ValueError("base_seed 必須是非負整數")
+    if teacher == W11_TEACHER:
+        seat = row["observation"]["seat"]
+        styles = row["game_metadata"]["bot_styles"]
+        if (type(seat) is not int or not 0 <= seat < 4
+                or not isinstance(styles, list) or len(styles) != 4
+                or row["bot_style"] not in BOT_STYLE_PRESETS or row["bot_style"] != styles[seat]):
+            raise ValueError("教師風格與座位不符")
     return seed, validate_record_ruleset_version(row)
 
 
-def decode_record(row: dict, teacher: str) -> DecisionRecord:
-    if row["data_gen_version"] != DATA_GEN_VERSION:
-        raise ValueError(f"資料生成版本不符：{row['data_gen_version']}")
+def validate_decision(row: dict, teacher: str) -> tuple[int, str, int]:
     seed, rule_version = validate_source(row, teacher)
-
     candidates = row["legal_actions"]
     if not isinstance(candidates, list):
         raise ValueError("legal_actions 必須是清單")
@@ -60,11 +67,14 @@ def decode_record(row: dict, teacher: str) -> DecisionRecord:
         validate_action_tiles(candidate)
 
     try:
-        selected = candidates.index(chosen)
+        return seed, rule_version, candidates.index(chosen)
     except ValueError as error:
         raise ValueError("實選動作不在合法清單內") from error
 
-    actions = LEGAL_ACTIONS.validate_python(candidates)
+
+def decode_record(row: dict, teacher: str) -> DecisionRecord:
+    seed, rule_version, selected = validate_decision(row, teacher)
+    actions = LEGAL_ACTIONS.validate_python(row["legal_actions"])
     return DecisionRecord(
         game_id=row["game_id"],
         decision_id=row["decision_id"],
@@ -141,28 +151,41 @@ def approved_shards(data: Path) -> dict:
     return files
 
 
-def convert_batch(source: Path, output: Path, teacher: str = W11_TEACHER) -> int:
+# 盤點與轉換必須採用相同的分檔順序。
+def batch_paths(source: Path) -> list[Path]:
     if not source.exists():
         raise FileNotFoundError(source)
-
-    files = sorted(source.rglob("vlog_bc_batch_*.jsonl")) if source.is_dir() else [source]
-    if not files:
+    paths = sorted(source.rglob("vlog_bc_batch_*.jsonl")) if source.is_dir() else [source]
+    if not paths:
         raise ValueError(f"找不到規則分檔：{source}")
+    return paths
 
+
+def batch_rows(path: Path, lines: Iterable[bytes]) -> Iterator[tuple[str, dict]]:
+    n = 0
+    for n, line in enumerate(lines, 1):
+        try:
+            row = json.loads(line)
+        except ValueError as error:
+            raise ValueError(f"{path}:{n} {error}") from error
+        if not isinstance(row, dict):
+            raise ValueError(f"{path}:{n} 每行必須是一筆 JSON 物件")
+        yield f"{path}:{n} 局號={row.get('game_id')} 步號={row.get('decision_id')}", row
+    if not n:
+        raise ValueError(f"空分檔：{path}")
+
+
+def convert_batch(source: Path, output: Path, teacher: str = W11_TEACHER) -> int:
+    paths = batch_paths(source)
     location = str(source)
 
     def records() -> Iterator[DecisionRecord]:
         nonlocal location
-        for path in files:
+        for path in paths:
             with path.open("rb") as stream:
-                for line_no, line in enumerate(stream, 1):
-                    location = f"{path}:{line_no}"
-                    row = json.loads(line)
-                    if not isinstance(row, dict):
-                        raise ValueError("每行必須是一筆 JSON 物件")
-
-                    location += f" 局號={row.get('game_id')} 步號={row.get('decision_id')}"
+                for location, row in batch_rows(path, stream):
                     yield decode_record(row, teacher)
+                    location = str(path)
 
     # 保留當前位置，編碼失敗時可直接找到原始牌譜。
     with closing(records()) as rows:

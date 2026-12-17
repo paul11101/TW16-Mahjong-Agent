@@ -64,12 +64,18 @@ def record_to_sample(record: DecisionRecord) -> TrainingSample:
     )
 
 
+# 寫檔與盤點使用相同的欄位順序、編碼與行尾。
+def sample_line(sample: TrainingSample) -> bytes:
+    text = json.dumps(sample.to_dict(), ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    return (text + "\n").encode("utf-8")
+
+
 def write_dataset(records: Iterable[DecisionRecord], output: str | Path) -> int:
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
 
     # 每筆樣本寫成一行 JSON；檔案已存在時會拒絕覆寫
-    stream = output.open("x", encoding="utf-8", newline="\n")
+    stream = output.open("xb")
     count, seen = 0, set()
     try:
         with stream:
@@ -81,9 +87,7 @@ def write_dataset(records: Iterable[DecisionRecord], output: str | Path) -> int:
                     raise ValueError(f"duplicate decision: {key}")
 
                 seen.add(key)
-                stream.write(json.dumps(
-                    sample.to_dict(), ensure_ascii=False, allow_nan=False, separators=(",", ":"),) + "\n"
-                )
+                stream.write(sample_line(sample))
                 count += 1
             if count == 0:
                 raise ValueError("records cannot be empty")
@@ -92,4 +96,3 @@ def write_dataset(records: Iterable[DecisionRecord], output: str | Path) -> int:
         output.unlink(missing_ok=True)
         raise
     return count
-
