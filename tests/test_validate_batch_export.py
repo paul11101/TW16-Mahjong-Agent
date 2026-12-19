@@ -1,4 +1,5 @@
 import json
+from hashlib import sha256
 from zipfile import ZipFile
 
 import pytest
@@ -7,6 +8,7 @@ from scripts.generate_batch_data import generate_batch_data
 from scripts.validate_dataset import (
     export_standard_sample_package,
     main,
+    build_w13_shard_lists,
     top_up_dataset,
     validate_dataset,
 )
@@ -91,6 +93,69 @@ def test_cross_file_census_excludes_duplicate_games_and_reserved_seeds(
     assert report.duplicate_decisions == len(first_game)
     assert any("duplicated across dataset files" in issue.message for issue in report.issues)
     assert any("reserved validation seed" in issue.message for issue in report.issues)
+
+
+def test_w13_partition_quarantines_whole_shard_on_any_reserved_seed(
+    exported_game, tmp_path,
+):
+    second_game = generate_batch_data(
+        1, 1, 812, tmp_path / "second", opponent_pool=OpponentPool({"balanced": 1}),
+    )[0]
+    shard_bytes = b"\n".join(exported_game) + b"\n" + second_game.read_bytes()
+    shard = tmp_path / "vlog_bc_batch_000001.jsonl"
+    shard.write_bytes(shard_bytes)
+    record_count = len(exported_game) + len(second_game.read_bytes().splitlines())
+    digest = sha256(shard_bytes).hexdigest()
+    metadata = {
+        "file": shard.name,
+        "sha256": digest,
+        "complete_games": 2,
+        "effective_decisions": record_count,
+    }
+    metadata_path = tmp_path / "vlog_bc_batch_000001.meta.json"
+    metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
+    shard_entry = {
+        **metadata,
+        "metadata_file": metadata_path.name,
+    }
+    manifest = {
+        "teacher": {"version": "baseline_style_wrapper_v1"},
+        "complete_games": 2,
+        "effective_decisions": record_count,
+        "shards": [shard_entry],
+    }
+    completion = {
+        "delivery_ready": True,
+        "validation_errors": 0,
+        "reserved_seed_overlaps": [],
+        "teacher": {"version": "baseline_style_wrapper_v1"},
+        "complete_games": 2,
+        "effective_decisions": record_count,
+        "sha256_verified_shards": 1,
+        "shards": [metadata],
+    }
+    manifest_path = tmp_path / "manifest.json"
+    completion_path = tmp_path / "validation_summary.json"
+    reserved_path = tmp_path / "w12_shards.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    completion_path.write_text(json.dumps(completion), encoding="utf-8")
+    reserved_path.write_text(
+        json.dumps({"val_seeds": [73], "test_seeds": [90]}),
+        encoding="utf-8",
+    )
+
+    available, quarantined = build_w13_shard_lists(
+        manifest_path, completion_path, reserved_path,
+    )
+
+    assert available["shards"] == []
+    assert available["effective_decisions"] == 0
+    assert quarantined["shard_count"] == 1
+    assert quarantined["effective_decisions"] == record_count
+    assert any(
+        "reserved validation/test seeds overlap: [73]" in reason
+        for reason in quarantined["shards"][0]["reasons"]
+    )
 
 
 def test_census_counts_only_the_agreed_teacher_version(tmp_path):

@@ -130,6 +130,18 @@ python .\scripts\validate_dataset.py .\data\batch_vlog_bc `
 
 JSON 交接報表包含可讀正常檔、隔離原因、完整局數、唯一 seed 數、有效決策總數、缺額、最近批次實測速度與剩餘工時。對舊版 Manifest 若沒有速度欄位，請提供實測速度覆寫，否則無法產生要求工時估算的交接報表。
 
+### W13 訓練／隔離清單
+
+百萬分檔資料可用下列命令，對照生成 `manifest.json`、`validation_summary.json` 完成標記及 W12 設定中的 `val_seeds`／`test_seeds`，產生供資料載入端使用的 shard JSON 清單：
+
+```powershell
+python .\scripts\validate_dataset.py --w13-split
+```
+
+預設輸出 `reports/w13_available_shards.json` 與 `reports/w13_quarantined_shards.json`。任一分檔只要含有一個保留 seed，就會整檔隔離；清單逐檔列出路徑、SHA-256、完整局數、有效決策數及 seed。可用清單的 `effective_decisions` 等於 `shards[*].effective_decisions` 加總，並在執行時再次核對。可用及隔離清單也都保留可供載入端讀取的 `shards` 陣列。
+
+若資料不在預設位置，可用 `--generation-manifest`、`--completion-marker`、`--reserved-seed-config` 指定來源，並用 `--available-list`／`--quarantine-list` 指定輸出位置。
+
 ## JSONL 紀錄範例
 
 以下為單筆紀錄形狀範例；實際資料每局會有多筆決策，只有最後一筆包含 `game_metadata.terminal`。
