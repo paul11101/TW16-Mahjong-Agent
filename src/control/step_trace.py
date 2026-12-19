@@ -136,7 +136,18 @@ class StepTracer:
                 ))
                 raise
             after = self._shot(index, "after")
-            self._write(self._record(index, snap, result, before, after, fallback_before, started, t0))
+            pending = getattr(result, "pending", None)
+            if pending is None:
+                self._write(self._record(index, snap, result, before, after, fallback_before, started, t0))
+            else:
+                def finish(final, resolution):
+                    """截圖仍在動作後拍，但最終 trace 要等主迴圈確認才能寫出。"""
+                    row = self._record(index, snap, final, before, after, fallback_before, started, t0)
+                    if resolution == "inferred_next_draw":
+                        row["note"] = resolution
+                    self._write(row)
+
+                pending.trace = finish
             return result
 
         return traced

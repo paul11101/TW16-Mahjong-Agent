@@ -29,6 +29,7 @@ from src.control.button_mapper import ButtonMapper, plan_reaction_click
 from src.control.capture import CaptureRegion
 from src.control.errors import ERR_CAPTURE_FAILED, ERR_LOW_CONFIDENCE, ERR_STATE_MISMATCH
 from src.control.event_log import log_info
+from src.control.discard_check import DiscardCheck, PendingDiscard
 from src.control.game_profile import DesktopWinds
 from src.control.game_runner import PHASE_MY_TURN, PHASE_REACTION, Snapshot
 from src.control.pipeline import EventIds, TurnResult, get_turn_rules_actions, run_discard_turn, to_schema_action
@@ -96,6 +97,10 @@ def make_vision_turns(
     clock: Callable[[], float] = time.monotonic,
     discard_frame_unchanged: Callable[[Any], bool] | None = None,
     trace_discard_reuse: bool = False,
+    verify_discard: bool = False,
+    defer_discard: bool = False,
+    discard_observer: Any | None = None,
+    discard_region_guard: Callable[[], bool] | None = None,
     single_click: Callable | None = None,
     record_round: bool = False,
 ) -> dict[str, Callable[[Snapshot], TurnResult]]:
@@ -338,8 +343,19 @@ def make_vision_turns(
                      hand_row_reused=hand_row_reused, confirmation_ms=round((clock() - started) * 1000, 1))
             return True
 
+        check = None
+        if verify_discard and verifier is not None:
+            check = DiscardCheck(
+                tiles, controller, vision, region, foreground=foreground_check,
+                region_guard=region_guard or discard_region_guard, min_confidence=min_confidence,
+                delay=retry_delay, sleep=sleep, clock=clock, observer=discard_observer,
+                report=partial(log_info, logger, ids.next, game_id),
+            )
         return run_discard_turn(
             state, seat, mapper, region, controller,
+            check_discard=check,
+            pending=PendingDiscard(check, own_melds if own_melds is not None else ())
+            if check is not None and defer_discard else None,
             game_id=game_id, ids=ids, logger=logger, policy=policy,
             foreground_check=foreground_check, verifier=verifier, retry=retry,
             discard_confirmed=discard_confirmed, desktop_winds=desktop_winds,

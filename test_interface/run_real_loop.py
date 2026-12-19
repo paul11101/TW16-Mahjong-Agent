@@ -30,6 +30,7 @@ from src.control.event_log import log_info
 from src.control.game_profile import ITAIWANMJ16, DesktopWinds, add_desktop_wind_args
 from src.control.game_runner import GameRunner, PHASE_REACTION
 from src.control.hotkeys import DEFAULT_BINDINGS, HotkeyWatcher
+from src.control.hand_shadow import HandShadow
 from src.control.mouse import CountingMouse, MouseController, RepeatClickMouse
 from src.control.pipeline import EventIds
 from src.control.real_round import RoundRecorder, configure_recording
@@ -90,6 +91,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--idle-timeout", type=float, default=90.0, help="多久沒輪到自己就暫停（0 = 不限）")
     parser.add_argument("--pause-timeout", type=float, default=120.0)
     parser.add_argument("--no-hotkeys", action="store_true")
+    parser.add_argument("--hand-shadow", action="store_true",
+                        help="唯讀比較出牌、吃碰的相鄰手牌列，不改用快取或新增辨識")
     parser.add_argument("--record-round", action="store_true", help="收集完整真人桌模型輸入，結算後確認淨分")
     parser.add_argument("--table-id", help="同桌沿用同一代號，與模型組約定訓練或保留桌")
     add_policy_args(parser)
@@ -129,6 +132,8 @@ def main() -> int:
         MahjongDetector(template_dir=args.templates), scan_reaction_target=args.auto_melds,
         scan_record_targets=args.record_round,
     )
+    if args.hand_shadow:
+        vision.hand_shadow = HandShadow()
     own_melds = [] if args.auto_melds else None
     raw_mouse = MouseController(duration=args.move_duration, hover_delay=args.hover_delay)
     raw_mouse.warmup()
@@ -191,6 +196,13 @@ def main() -> int:
                     log_info(logger, ids.next, game_id, "hand_refresh_reuse_missed", reason=reason, **details)
                 return False
 
+            def discard_region_current():
+                """完整畫面驗證也須防止視窗移動後讀到其他區域。"""
+                try:
+                    return session.locator.locate() == session.region
+                except WindowNotFoundError:
+                    return False
+
             observer = VisionObserver(
                 capture_for_observation, vision,
                 startup_timeout=10.0,
@@ -211,6 +223,8 @@ def main() -> int:
                 debug_dir=args.log_dir,
                 discard_frame_unchanged=discard_frame_unchanged,
                 trace_discard_reuse=args.trace,
+                verify_discard=True, defer_discard=True, discard_observer=observer,
+                discard_region_guard=discard_region_current,
             )
             react = turns[PHASE_REACTION]
 
@@ -275,6 +289,8 @@ def main() -> int:
             finally:
                 if watcher is not None:
                     watcher.close()
+            if args.hand_shadow:
+                log_info(logger, ids.next, game_id, "hand_shadow_summary", **vision.hand_shadow.summary())
 
     s = summary
     rate = "-" if s.ui_success_rate is None else f"{s.ui_success_rate:.1%}"
@@ -290,6 +306,9 @@ def main() -> int:
     if s.latency_p95_ms is not None:
         print(f"latency p95：{s.latency_p95_ms:.0f} ms（樣本 {len(s.latencies_ms)}，企劃書要求 ≤ 2000）")
     print(f"JSONL：{args.log_dir}/{game_id}.jsonl")
+    if args.hand_shadow:
+        for line in vision.hand_shadow.lines():
+            print(line)
     print(f"可回放紀錄：{record_path}")
     print(f"  查看：python -m src.control.game_runner {record_path}")
     if recorder is not None:

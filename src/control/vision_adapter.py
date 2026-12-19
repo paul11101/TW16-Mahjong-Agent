@@ -254,6 +254,8 @@ class DetectorVision:
         self.last_back: float = 1.0
         self._reaction_templates: list[tuple[int, np.ndarray]] | None = None
         self._confirmed_meld_frame: ConfirmedMeldFrame | None = None
+        self.hand_shadow = None  # 由正式入口選擇性啟用；不改變辨識流程
+        self.shadow_buffer = None  # 只有待核對的單次觀察期間才保存輸入
 
     def detect(self, frame: np.ndarray, *, scan_melds: bool = False) -> dict[str, Any]:
         """平時只讀操作區，槓後才額外辨識副露區。"""
@@ -343,6 +345,9 @@ class DetectorVision:
             return confirmed.state, True
 
         state = self.detect(frame)
+        if self.shadow_buffer is not None:
+            # 後續 snapshot 可能因為多幀未穩定而回傳 None，仍需知道第一幀的實際辨識。
+            self.shadow_buffer.append((frame, state, self.last_back))
         # 仍要重辨識變動的畫面，但暗牌已交叉確認過，就不用為出牌再辨識一次。
         hand_confirmed = (
             confirmed is not None
@@ -490,8 +495,18 @@ class VisionObserver:
         self._clock = clock
         self._startup_timeout = startup_timeout
         self._startup_deadline = None
+        self._waiting_guard = None
+
+    def remember_waiting(self, tiles, guard):
+        """僅保存已核對的等待訊號，絕不快取可以操作的牌框或按鈕。"""
+        melds = self.meld_count_fn() if self.meld_count_fn else 0
+        if classify_hand(tiles, hand_size=self.hand_size, meld_count=melds) == HAND_WAITING:
+            self._waiting_guard = guard
 
     def snapshot(self) -> Snapshot | None:
+        waiting, self._waiting_guard = self._waiting_guard, None
+        if waiting is not None and waiting() is None:
+            return Snapshot(PHASE_WAITING, detail={"confirmed_discard": True})
         if self._startup_timeout and self._startup_deadline is None:
             self._startup_deadline = self._clock() + self._startup_timeout
         frame = self.capture_fn()

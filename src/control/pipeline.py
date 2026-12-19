@@ -88,6 +88,7 @@ class TurnResult:
     plan: Any = None
     error: str | None = None
     skipped: bool = False
+    pending: Any | None = None  # 只在真人桌出牌等待下一次正常觀察時存在
 
     @property
     def success(self) -> bool:
@@ -178,6 +179,8 @@ def run_discard_turn(
     already_done: Callable[[], bool] | None = None,
     discard_confirmed: Callable[[int], bool] | None = None,
     unstable_discard_confirmed: Callable[[int], bool] | None = None,
+    check_discard: Callable[[int, str], str | None] | None = None,
+    pending: Any | None = None,
     button_mapper: ButtonMapper | None = None,
     remaining_tiles_known: bool = True,
     desktop_winds: DesktopWinds | None = None,
@@ -261,6 +264,8 @@ def run_discard_turn(
             next_event_id=ids.next, logger=logger, parent_event_id=decision_event_id,
             foreground_check=foreground_check, verifier=verifier, retry=retry,
             already_done=confirm_action,
+            check_discard=partial(check_discard, tile) if check_discard is not None else None,
+            pending=pending,
             confirm_unstable=(partial(unstable_discard_confirmed, tile)
                               if unstable_discard_confirmed is not None and tile is not None else None),
         )
@@ -292,6 +297,7 @@ def run_discard_turn(
         receipt=receipt,
         plan=plan,
         error=receipt.error_code,
+        pending=pending if pending is not None and pending.source is not None else None,
     )
 
 

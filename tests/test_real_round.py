@@ -19,7 +19,7 @@ from test_interface import run_real_loop as loop
 from tests.test_real_loop import setup_loop
 from tests.test_vision_kong import example
 from tests.test_vision_melds import SINGLE_CHI, PONG_HAND, reaction_state
-from tests.test_vision_turns import S16, S17, OVER, build, state
+from tests.test_vision_turns import HAND, S17, OVER, build, state
 
 
 @pytest.mark.parametrize("args", [
@@ -56,14 +56,19 @@ def test_no_overwrite(tmp_path):
     assert trace.read_bytes() == b"original"
 
 
-def run_demo(monkeypatch, tmp_path, *, target=True, max_steps=10, score="-120"):
+def run_demo(monkeypatch, tmp_path, *, target=True, max_steps=10, score="-120", wrong=False):
     """用真實 BC 模型及模擬視窗，依序出牌、過、胡，點擊後像素變化由假滑鼠驅動。"""
     if not Path("models/bc_v2.pt").is_file():
         pytest.skip("需要 models/bc_v2.pt")
     cancel = {"name": "btn_pass", "bbox": (310, 40, 30, 20), "confidence": 0.97}
     win = {"name": "btn_hu", "bbox": (260, 40, 30, 20), "confidence": 0.98}
-    states = [S17, S17, {**S16, "action_buttons": [cancel]},
-              {**S16, "action_buttons": [win]}, OVER]
+    # 固定的 bc_v2 在此手牌選 27；舊後圖少了 33，保留為拒絕發布的反例。
+    remaining = HAND.copy()
+    remaining.remove(33 if wrong else 27)
+    after = dict(state(remaining, turn=False), validity={"is_valid": True},
+                 verification={"is_stable": True})
+    states = [S17, S17, {**after, "action_buttons": [cancel]},
+              {**after, "action_buttons": [win]}, OVER]
     points = setup_loop(
         monkeypatch, tmp_path, states, "--record-round", "--auto-melds", "--table-id", " T1 ",
         "--policy", "model", "--checkpoint", "models/bc_v2.pt", "--full-verify",
@@ -78,6 +83,20 @@ def run_demo(monkeypatch, tmp_path, *, target=True, max_steps=10, score="-120"):
     replies = iter([score, "y"] if target and max_steps > 3 else [])
     monkeypatch.setattr("builtins.input", lambda _: next(replies))
     return loop.main(), points
+
+
+def test_wrong_discard_blocks_publication(monkeypatch, tmp_path):
+    """即使畫面已穩定，少錯牌也須暫停、留下失敗 trace 並拒絕發布。"""
+    code, points = run_demo(monkeypatch, tmp_path, wrong=True)
+    assert code != 0 and len(points) == 2
+    assert not list(tmp_path.glob("*.round.json"))
+    assert len(list(tmp_path.glob("*.round.draft.json"))) == 1
+    trace, = tmp_path.glob("*.trace.jsonl")
+    _, (row,) = load_trace(trace)
+    assert row["executed_action_id"] == "discard_27"
+    assert row["ui_action_executed"] and not row["success"] and not row["state_verified"]
+    record, = tmp_path.glob("*.game.json")
+    assert json.loads(record.read_text(encoding="utf8"))["steps"][0]["error"] == "DISCARD_MISMATCH"
 
 
 def test_round_trip_through_official_reader(monkeypatch, tmp_path):
@@ -192,3 +211,32 @@ def test_multiple_chi_and_win_priority(tmp_path, prefer_pass, win):
         assert recorder.steps == [None] and result.decision.reason.startswith("vision reaction:")
     else:
         assert {a["id"] for a in recorder.steps[0]["legal_actions"]} == expected
+
+
+def test_inferred_next_draw_only_keeps_draft(tmp_path, monkeypatch):
+    """正常繼續下一輪，但即使最後完整結算也不能發布推定局。"""
+    from tests.test_discard_check import seen
+    from tests.test_retry import FakeVerifier, ok
+
+    backend = SimpleNamespace(predict=lambda features, mask: [
+        float(i in (33, 26)) for i in range(len(mask))
+    ])
+    policy = ModelPolicy(backend, model_version="offline_test")
+    recorder = RoundRecorder(policy, tmp_path, "g", "T1")
+    tracer = StepTracer(recorder.trace, "g", venue="real_table", policy=recorder)
+    tracer.write_header(strategy_version=policy.strategy_version)
+    frames = [seen(HAND, turn=True), seen([*HAND[:-1], 26], turn=True), seen(HAND[:-1]), OVER]
+    runner, mouse, detector, turns = build(
+        frames, confirm=False, policy=recorder, record_round=True, verify_discard=True,
+        defer_discard=True, verifier=FakeVerifier([ok(), ok()]),
+    )
+    runner.turn_fns = {phase: recorder.wrap(tracer.wrap(turn)) for phase, turn in turns.items()}
+    summary = runner.run()
+    assert summary.finished and summary.completed == 2 and detector.calls == 4
+    assert len(mouse.clicks) == 2
+    _, rows = load_trace(recorder.trace)
+    assert [r["note"] for r in rows] == ["inferred_next_draw", None]
+    monkeypatch.setattr("src.control.real_round.ask_score", lambda: pytest.fail("不得詢問淨分"))
+    with pytest.raises(ValueError, match="只保留草稿"):
+        recorder.finish(summary)
+    assert recorder.draft.exists() and not recorder.output.exists()

@@ -167,6 +167,10 @@ class MeldVerifier:
         matched_last = False
         change_ratio = 0.0
         detect_poll = getattr(self.vision, "detect_meld_poll", None)
+        shadow = getattr(self.vision, "hand_shadow", None)
+        if shadow is not None:
+            window = shadow.window("meld", self.expected.remaining, self.min_confidence)
+            generation = getattr(self.controller, "pause_count", None)
         region_guard = getattr(self.base_verifier, "region_guard", None)
 
         def result(polls, error=None):
@@ -207,6 +211,12 @@ class MeldVerifier:
 
             data, reused = detect_poll(frame, previous) if detect_poll else (self.vision.detect(frame), False)
             detail.update(detect_ms=round((self.clock() - started) * 1000, 2), reused=reused)
+            if shadow is not None:
+                interrupted = (not self.controller.is_running
+                               or generation != getattr(self.controller, "pause_count", None))
+                detail["hand_shadow"] = window.observe(
+                    (frame, data, self.vision.last_back), cached=reused, interrupted=interrupted,
+                )
             boxes = boxes_from_cards(data.get("hand_cards", ()), self.vision.last_back)
             hand = tuple(sorted(box.tile for box in boxes))
             low = [box.tile for box in boxes if not box.confidence >= self.min_confidence]

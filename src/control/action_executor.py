@@ -41,6 +41,7 @@ from src.control.controller import AgentController
 from src.control.errors import (  # noqa: F401  (ERR_* 供其他模組 import)
     ERR_ACTION_NOT_STABLE,
     ERR_ACTION_TIMEOUT,
+    ERR_DISCARD_UNCONFIRMED,
     ERR_BUTTON_DISABLED,
     ERR_BUTTON_NOT_FOUND,
     ERR_BUTTON_OUT_OF_FRAME,
@@ -178,6 +179,39 @@ def _guard_and_click(
     return None
 
 
+def _verify_discard(result, check, verifier, retry, record, index, pending, tile):
+    """桌面出牌只允許唯讀補驗證；所有像素成功路徑都須通過牌差核對。"""
+    for phase in ("initial", "grace"):
+        timeout = result.error == ERR_ACTION_TIMEOUT
+        if timeout:
+            source = "timeout" if phase == "initial" and retry is not None else "game_state"
+        elif result.error == ERR_ACTION_NOT_STABLE and result.changed:
+            source = "discard_state"
+        elif result.verified:
+            if pending is not None:
+                pending.start(tile, phase)
+                return result
+            source = phase
+        else:
+            return result
+
+        started = time.perf_counter()
+        error = check(source)
+        elapsed = (time.perf_counter() - started) * 1000
+        if error == ERR_ACTION_TIMEOUT and source == "timeout":
+            result = verifier.wait(timeout=retry.grace_wait)
+            record(result, "grace", index)
+            continue
+        if error == ERR_DISCARD_UNCONFIRMED and result.error:
+            # 補驗證沒有額外證據時，保留原 ROI 失敗類型。
+            error = result.error
+        final = VerifyResult(result.changed or error is None, error is None, elapsed,
+                             0, result.change_ratio, error)
+        record(final, "game_state" if timeout else "discard_state", index)
+        return final
+    return result
+
+
 def execute_action(
     action_id: str,
     tile: int | None,
@@ -197,6 +231,8 @@ def execute_action(
     retry: RetryPolicy | None = None,
     already_done: Callable[[], bool] | None = None,
     confirm_unstable: Callable[[], bool] | None = None,
+    check_discard: Callable[[str], str | None] | None = None,
+    pending: Any | None = None,
 ) -> ActionOutcome:
     """執行一個動作的所有點擊，回傳 (回執, 點擊計畫)。計畫失敗時第二個值為 None。
 
@@ -206,6 +242,7 @@ def execute_action(
     verification_roi：使用 ActionVerifier 時可指定畫面像素範圍，點擊座標與驗證範圍各自獨立。
     retry：RetryPolicy；None 代表不重試。需要 verifier 才會生效（沒有驗證就不知道要不要重試）。
     confirm_unstable：桌面出牌專用的唯讀補驗證，不進入重點流程。
+    check_discard：啟用時取代原逾時重試，連一般成功與 grace 都核對實際少牌。
     already_done：遊戲層級確認「這個動作其實已經生效了」（例如重新觀察牌桌，畫面指紋已改變）。
         像素驗證可能漏看（ROI 內剛好沒有明顯變化），這時重點會造成重複點擊；
         重點前先問 already_done，回傳 True 就視為成功、不重點。
@@ -285,6 +322,11 @@ def execute_action(
 
             result = verifier.wait()
             record(result, "initial", index)
+            if check_discard is not None:
+                initial_ok = result.verified
+                result = _verify_discard(result, check_discard, verifier, retry, record, index, pending, tile)
+                late_success = not initial_ok and result.verified
+                can_retry = False
 
             aborted = False
             while can_retry and not result.verified and result.error == ERR_ACTION_TIMEOUT:
@@ -338,7 +380,7 @@ def execute_action(
                 break
 
             # 初次或寬限觀察已看到變化時，只能讀取牌局；不得再送出點擊。
-            if (total == 1 and result.error == ERR_ACTION_NOT_STABLE and result.changed
+            if (check_discard is None and total == 1 and result.error == ERR_ACTION_NOT_STABLE and result.changed
                     and confirm_unstable is not None):
                 check_start = time.perf_counter()
                 confirmed = _game_confirmed(confirm_unstable)
@@ -393,7 +435,11 @@ def execute_action(
         should_stop=should_stop,
     )
 
-    if logger is not None:
+    def emit(receipt):
+        """回執只發一次；待核對時須等下一次觀察，不能先寫成功。"""
+        if logger is None:
+            return
+        success = receipt.success
         if success and plan is not None:
             message = "Action completed: click " + ", ".join(str(p) for p in plan.screen_points)
             if late_success:
@@ -401,7 +447,7 @@ def execute_action(
             if retry_count:
                 message += f" (retry {retry_count})"
         else:
-            message = f"Action failed: {error_code}"
+            message = f"Action failed: {receipt.error_code}"
             if retry_count:
                 message += f" (retry {retry_count})"
 
@@ -429,4 +475,27 @@ def execute_action(
             console_message=message,
         )
 
+    if pending is not None and pending.source is not None:
+        pending.roi_ms = latency_ms
+        pending.action_started = t0
+
+        def publish(error):
+            """以原始動作開始時間計算完整耗時，保留 initial/grace 的像素證據。"""
+            elapsed = (time.perf_counter() - t0) * 1000
+            final = receipt.model_copy(update={
+                "finished_at": datetime.now(timezone.utc), "latency_ms": elapsed,
+                "success": error is None, "state_verified": error is None,
+                "error_code": error, "error_message": error,
+                "should_stop": error in STOP_ON_VERIFY_ERRORS,
+            })
+            record(VerifyResult(True, error is None, elapsed - latency_ms, pending.frames,
+                                result.change_ratio, error), "discard_state", 0)
+            emit(final)
+            return final
+
+        pending.publish = publish
+        # 僅供管線帶回點擊狀態，還不能寫入任何成功紀錄。
+        receipt = receipt.model_copy(update={"success": False, "state_verified": False})
+    else:
+        emit(receipt)
     return ActionOutcome(receipt, plan)

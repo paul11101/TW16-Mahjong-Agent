@@ -115,6 +115,8 @@ class RoundRecorder:
         for i, (step, row) in enumerate(zip(self.steps, rows, strict=True)):
             if step is None:
                 raise ValueError(f"第 {i} 步無法對應模型輸入，可能是規則直接操作或略過")
+            if row.get("note") == "inferred_next_draw":
+                raise ValueError(f"第 {i} 步僅由下一輪摸牌推定出牌，本局只保留草稿")
             if (row["fallback"] or row["override"] is not None or row["skipped"]
                     or not row["success"] or not row["state_verified"] or not row["ui_action_executed"]):
                 raise ValueError(f"第 {i} 步含代打、改選、略過或未確認操作")

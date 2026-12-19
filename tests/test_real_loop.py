@@ -41,7 +41,7 @@ def setup_loop(monkeypatch, tmp_path, states, *args):
     region = CaptureRegion(5, 7, 400, 100)
     frame = np.zeros((region.height, region.width, 3), dtype=np.uint8)
     session = live_common.LiveSession(
-        locator=SimpleNamespace(is_foreground=lambda: True),
+        locator=SimpleNamespace(is_foreground=lambda: True, locate=lambda: region),
         capturer=ScreenCapture(region=region, grab_fn=lambda _: frame),
         region=region,
         frame=frame,
@@ -189,7 +189,8 @@ def test_discard_timeout_confirms_only_the_expected_hand(monkeypatch, tmp_path, 
         assert [v["phase"] for v in completed["metadata"]["verification"]] == phases
         assert post_click_reads == (1 if case == "paired" else 2)
     else:
-        assert step["error"] == "ACTION_TIMEOUT"
+        expected_error = "DISCARD_MISMATCH" if case == "different_tile" else "ACTION_TIMEOUT"
+        assert step["error"] == expected_error
         assert game["summary"]["reason"] == "pause_timeout"
 
 
