@@ -101,8 +101,10 @@ def make_vision_turns(
     defer_discard: bool = False,
     discard_observer: Any | None = None,
     discard_region_guard: Callable[[], bool] | None = None,
+    reaction_frame_fn: Callable[[], Any] | None = None,
     single_click: Callable | None = None,
     record_round: bool = False,
+    queue_image=None,
 ) -> dict[str, Callable[[Snapshot], TurnResult]]:
     """回傳 GameRunner 的 turn_fns。"""
     policy = policy or ActionPolicy(include_candidate_scores=False)
@@ -457,7 +459,11 @@ def make_vision_turns(
             shared["shots"] += 1
             folder = Path(debug_dir)
             folder.mkdir(parents=True, exist_ok=True)
-            cv2.imwrite(str(folder / f"{game_id}_react_{shared['shots']}_{chosen or 'skip'}.png"), image)
+            path = folder / f"{game_id}_react_{shared['shots']}_{chosen or 'skip'}.png"
+            if queue_image is not None:
+                queue_image(path, image)
+            else:
+                cv2.imwrite(str(path), image)
         except Exception:  # noqa: BLE001  除錯用，不能影響流程
             pass
 
@@ -495,6 +501,10 @@ def make_vision_turns(
         action = decision.action
         chosen = action.action.value
         is_meld = action.action in MELD_ACTIONS
+        fast_meld = is_meld and reaction_frame_fn is not None and not kong_buttons(data)
+        refresh_info = {}
+        if fast_meld:
+            started = clock()
         frame = None
         if confirm or is_meld or has_kong:
             # 多幀確認：重拍再辨識一次，按鈕還在才點（避開動畫、一閃而過的誤判）
@@ -504,7 +514,32 @@ def make_vision_turns(
                 frame = controller.capture()
                 if frame is None:
                     return TurnResult(legal_count=0, skipped=True)
-                data = vision.detect(frame)
+                refresh = None
+                if fast_meld and discard_region_guard is not None:
+                    if not discard_region_guard():
+                        return TurnResult(legal_count=0, skipped=True)
+                    if not attempt:
+                        refresh = vision.refresh_meld(reaction_frame_fn(), frame, data, min_confidence)
+                if refresh is not None:
+                    # 即使策略沒改變，也不在按鈕移動、消失或新增時沿用快速確認。
+                    def layout(state):
+                        """比對所有原始框，包含未啟用的按鈕。"""
+                        return sorted((b.get("name", ""), tuple(b.get("bbox", ())), b.get("enabled", True))
+                                      for b in state.get("action_buttons", ()))
+
+                    if (layout(data) != layout(refresh) or not refresh.get("reaction_target")
+                            or refresh.get("is_my_turn") is not False or refresh.get("active_animations")
+                            or any(b.get("low_confidence") for b in refresh.get("action_buttons", ()))
+                            or sorted(b.action for b in usable(refresh, vision.last_back)) != initial_buttons):
+                        log_info(logger, ids.next, game_id, "vision_reaction_unconfirmed",
+                                 chosen=chosen, reason="fast_prompt_changed")
+                        return TurnResult(legal_count=0, skipped=True)
+                    data = refresh
+                else:
+                    data = vision.detect(frame)
+                if fast_meld:
+                    refresh_info = dict(fast_meld=refresh is not None,
+                                        refresh_ms=round((clock() - started) * 1000, 2))
                 if data.get("is_animating") or data.get("in_settlement"):
                     return TurnResult(legal_count=0, skipped=True)
                 if not needs_recapture(data):
@@ -535,6 +570,7 @@ def make_vision_turns(
         log_info(
             logger, ids.next, game_id, "vision_reaction", chosen=chosen,
             buttons=describe(data), action_id=action.id, reason=decision.reason,
+            **refresh_info,
             **({"target_tile": prompt.tile, "target_player": prompt.player_id} if prompt else {}),
         )
 
@@ -551,6 +587,11 @@ def make_vision_turns(
                 min_confidence=min_confidence, attempts=max(6, refresh_attempts), poll_interval=retry_delay,
                 sleep=sleep, clock=clock, foreground_check=foreground_check, base_verifier=verifier,
                 before_frame=frame, keep_frames=debug_dir is not None,
+                hand_before=prompt.hand if fast_meld or getattr(vision, "hand_reuse", False) else None,
+                proof_state=((snap.data if refresh is not None else data)
+                             if getattr(vision, "hand_reuse", False) and action.action == ActionType.PONG
+                             else None),
+                proof_region=discard_region_guard,
             )
 
         def plan_fn() -> PlannedClicks:
@@ -633,6 +674,10 @@ def make_vision_turns(
 
                     path = Path(debug_dir) / f"{game_id}_meld_{decision_id}_poll_{poll}.png"
                     detail = active_verifier.poll_details[poll - 1]
+                    if queue_image is not None:
+                        queue_image(path, image)
+                        detail.update(image=path.name, image_queued=True)
+                        continue
                     try:
                         path.parent.mkdir(parents=True, exist_ok=True)
                         ok, encoded = cv2.imencode(".png", image)

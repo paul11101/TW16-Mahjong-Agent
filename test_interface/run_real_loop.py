@@ -18,7 +18,8 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -70,6 +71,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_action_args(parser)
     add_desktop_wind_args(parser)
     parser.set_defaults(title=ITAIWANMJ16.title_contains, max_retries=0)
+    parser.add_argument("--template-workers", type=int, choices=(1, 2, 4, 6, 8), default=1,
+                        help="同一區域的模板比對執行緒數，1 維持循序比對")
     parser.add_argument("--templates", default="data/samples")
     parser.add_argument("--min-conf", type=float, default=0.6)
     parser.add_argument("--move-duration", type=float, default=0.0)
@@ -91,6 +94,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--idle-timeout", type=float, default=90.0, help="多久沒輪到自己就暫停（0 = 不限）")
     parser.add_argument("--pause-timeout", type=float, default=120.0)
     parser.add_argument("--no-hotkeys", action="store_true")
+    parser.add_argument("--fast-meld", action="store_true",
+                        help="搭配 --auto-melds 快速重拍吃碰，連續確認原手牌加摸牌時提前回報失敗")
+    parser.add_argument("--hand-reuse", action="store_true",
+                        help="核對相同暗牌列、碰牌牌面交叉驗證及背景儲存反應截圖")
     parser.add_argument("--hand-shadow", action="store_true",
                         help="唯讀比較出牌、吃碰的相鄰手牌列，不改用快取或新增辨識")
     parser.add_argument("--record-round", action="store_true", help="收集完整真人桌模型輸入，結算後確認淨分")
@@ -98,6 +105,17 @@ def build_parser() -> argparse.ArgumentParser:
     add_policy_args(parser)
     add_trace_args(parser, venue="real_table")
     return parser
+
+
+def _save_image(path, image):
+    """在獨立工作執行緒編碼 PNG，寫入失敗交給主程式回報。"""
+    import cv2
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ok, encoded = cv2.imencode(".png", image)
+    if not ok:
+        raise OSError("PNG encoding failed")
+    path.write_bytes(encoded.tobytes())
 
 
 def main() -> int:
@@ -132,6 +150,7 @@ def main() -> int:
         MahjongDetector(template_dir=args.templates), scan_reaction_target=args.auto_melds,
         scan_record_targets=args.record_round,
     )
+    vision.hand_reuse = args.hand_reuse
     if args.hand_shadow:
         vision.hand_shadow = HandShadow()
     own_melds = [] if args.auto_melds else None
@@ -140,8 +159,14 @@ def main() -> int:
     repeat_mouse = RepeatClickMouse(raw_mouse, args.clicks, gap=args.click_gap)
     mouse = CountingMouse(repeat_mouse)
 
-    with AppLogger(log_dir=args.log_dir, game_id=game_id) as logger:
+    pool = ThreadPoolExecutor(max_workers=args.template_workers) if args.template_workers > 1 else nullcontext()
+    writer = ThreadPoolExecutor(max_workers=1) if args.hand_reuse else nullcontext()
+    with pool as executor, AppLogger(log_dir=args.log_dir, game_id=game_id) as logger, writer as images:
+        if executor is not None:
+            vision.detector.template_executor = executor
         ids = EventIds()
+        log_info(logger, ids.next, game_id, "vision_settings", template_workers=args.template_workers,
+                 hand_reuse=args.hand_reuse, fast_meld=args.fast_meld, hand_shadow=args.hand_shadow)
         with controller_session(args, game_id, session, logger=logger, mouse=mouse) as (
             controller, verifier, retry,
         ):
@@ -208,6 +233,27 @@ def main() -> int:
                 startup_timeout=10.0,
                 meld_count_fn=(lambda: len(own_melds)) if own_melds is not None else None,
             )
+            pending_images = []
+
+            def finish_images(wait=False):
+                """只由主執行緒寫日誌，收尾等待所有圖片並回報實際寫入結果。"""
+                while pending_images and (wait or pending_images[0][1].done()):
+                    path, job = pending_images.pop(0)
+                    try:
+                        job.result()
+                    except Exception as exc:
+                        print(f"截圖寫入失敗 {path.name}：{exc}")
+                        log_info(logger, ids.next, game_id, "debug_image_failed", image=path.name, error=str(exc))
+                    else:
+                        log_info(logger, ids.next, game_id, "debug_image_saved", image=path.name)
+
+            def queue_image(path, image):
+                """保留所有故障畫面，佇列滿時先排空以限制記憶體。"""
+                finish_images()
+                if len(pending_images) >= 10:
+                    finish_images(wait=True)
+                pending_images.append((path, images.submit(_save_image, path, image)))
+
             turns = make_vision_turns(
                 controller, vision, mapper, guard, session.region,
                 game_id=game_id, ids=ids, logger=logger,
@@ -220,11 +266,12 @@ def main() -> int:
                 record_round=args.record_round,
                 own_melds=own_melds,
                 single_click=lambda: single_button_click(repeat_mouse),
-                debug_dir=args.log_dir,
+                debug_dir=args.log_dir, queue_image=queue_image if images is not None else None,
                 discard_frame_unchanged=discard_frame_unchanged,
                 trace_discard_reuse=args.trace,
                 verify_discard=True, defer_discard=True, discard_observer=observer,
                 discard_region_guard=discard_region_current,
+                reaction_frame_fn=(lambda: last_observed_frame) if args.fast_meld else None,
             )
             react = turns[PHASE_REACTION]
 
@@ -261,6 +308,9 @@ def main() -> int:
                 if error == ERR_ACTION_TIMEOUT and last_observed_frame is not None:
                     images.append((prefix.with_name(f"{prefix.name}_before.png"), last_observed_frame))
                 for path, screenshot in images:
+                    if args.hand_reuse:
+                        queue_image(path, screenshot)
+                        continue
                     encoded, png = cv2.imencode(".png", screenshot)
                     if not encoded:
                         raise OSError(f"無法編碼暫停畫面：{path}")
@@ -289,6 +339,7 @@ def main() -> int:
             finally:
                 if watcher is not None:
                     watcher.close()
+                finish_images(wait=True)
             if args.hand_shadow:
                 log_info(logger, ids.next, game_id, "hand_shadow_summary", **vision.hand_shadow.summary())
 

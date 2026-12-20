@@ -4,9 +4,12 @@ import os
 import time
 from src.perception.loader import TemplateLoader
 from src.perception.verifier import MultiFrameVerifier
-from src.perception.utils import match_templates_in_crop, calculate_dynamic_scale, nms_1d_x
+from src.perception.utils import match_templates_in_crop, calculate_dynamic_scale, nms_1d_x, ordered_matches
 
 class MahjongDetector:
+    # 外部管理生命週期，預設維持單執行緒比對。
+    template_executor = None
+
     def __init__(self, template_dir="data/samples", threshold=0.60):
         self.default_threshold = threshold
         self.loader = TemplateLoader(template_dir)
@@ -74,25 +77,27 @@ class MahjongDetector:
     def _match_buttons_direct(self, small_crop_gray, roi, tpl_gray_dict, tpl_orig_dict, keys,
                               threshold, current_scale, *, pass_crop=None):
         """直接對單次縮放的按鈕區域執行模板匹配，避免二次縮放造成特徵模糊。"""
-        raw_results = []
         x, y = roi['left'], roi['top']
-        for name in keys:
+
+        def match_button(name):
+            """單一按鈕保留原本的大圖複核條件。"""
+            matches = []
             tpl_g = tpl_gray_dict.get(name)
             if tpl_g is None:
-                continue
+                return matches
             t_h, t_w = tpl_g.shape[:2]
             if small_crop_gray.shape[0] < t_h or small_crop_gray.shape[1] < t_w:
-                continue
+                return matches
 
             res = cv2.matchTemplate(small_crop_gray, tpl_g, cv2.TM_CCOEFF_NORMED)
             loc = np.where(res >= threshold)
             if name == "btn_pass" and pass_crop is not None and not loc[0].size:
                 refined = self._refine_large_pass(pass_crop, roi, res, current_scale)
                 if refined is not None:
-                    raw_results.append(refined)
+                    matches.append(refined)
             orig_h, orig_w = tpl_orig_dict[name].shape[:2]
             for pt in zip(*loc[::-1]):
-                raw_results.append({
+                matches.append({
                     'name': name,
                     'bbox': (
                         int(pt[0] / current_scale) + x,
@@ -102,6 +107,9 @@ class MahjongDetector:
                     ),
                     'confidence': float(res[pt[1], pt[0]]),
                 })
+            return matches
+
+        raw_results = ordered_matches(match_button, keys, self.template_executor)
         return nms_1d_x(raw_results, overlap_thresh=0.35)
 
     def _recheck_peng(self, buttons, gray, roi, height, scale):
@@ -170,7 +178,7 @@ class MahjongDetector:
             return False, []
         img_h, img_w = image.shape[:2]
         center_roi = {'top': int(img_h * 0.30), 'left': int(img_w * 0.25), 'width': int(img_w * 0.50), 'height': int(img_h * 0.40)}
-        anims = match_templates_in_crop(image, center_roi, self.small_templates_gray, self.templates, anim_keys, threshold, current_scale)
+        anims = match_templates_in_crop(image, center_roi, self.small_templates_gray, self.templates, anim_keys, threshold, current_scale, executor=self.template_executor)
         return len(anims) > 0, [a['name'] for a in anims]
 
     @staticmethod
@@ -251,16 +259,16 @@ class MahjongDetector:
 
         normal_card_keys = [k for k in self.templates.keys() if k.isdigit() and int(k) < 34]
         flower_card_keys = [k for k in self.templates.keys() if (k.isdigit() and 34 <= int(k) < 42) or str(k).startswith(('34', '35', '36', '37', '38', '39', '40', '41'))]
-        hand_cards = match_templates_in_crop(image, ROI['hand'], self.small_templates_gray, self.templates, normal_card_keys, self.default_threshold, current_scale)
-        flower_cards = match_templates_in_crop(image, ROI['flower'], self.small_templates_gray, self.templates, flower_card_keys, self.default_threshold, current_scale)
+        hand_cards = match_templates_in_crop(image, ROI['hand'], self.small_templates_gray, self.templates, normal_card_keys, self.default_threshold, current_scale, executor=self.template_executor)
+        flower_cards = match_templates_in_crop(image, ROI['flower'], self.small_templates_gray, self.templates, flower_card_keys, self.default_threshold, current_scale, executor=self.template_executor)
 
         verification = self.verifier.update(hand_cards)
         validity = self.verifier.validate_state(hand_cards, in_settlement=controls['in_settlement'])
 
         river_cards, melds = [], []
         if scan_secondary_rois:
-            river_cards = match_templates_in_crop(image, ROI['river'], self.small_templates_gray, self.templates, normal_card_keys, self.default_threshold, current_scale)
-            melds = match_templates_in_crop(image, ROI['melds'], self.small_templates_gray, self.templates, normal_card_keys, self.default_threshold, current_scale)
+            river_cards = match_templates_in_crop(image, ROI['river'], self.small_templates_gray, self.templates, normal_card_keys, self.default_threshold, current_scale, executor=self.template_executor)
+            melds = match_templates_in_crop(image, ROI['melds'], self.small_templates_gray, self.templates, normal_card_keys, self.default_threshold, current_scale, executor=self.template_executor)
 
         cost_time = (time.time() - start_time) * 1000
         return {

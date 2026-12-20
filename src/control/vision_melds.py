@@ -15,7 +15,7 @@ from src.control.errors import (
 from src.control.game_profile import HAND_WAITING, DesktopWinds, classify_hand
 from src.control.state_guard import check_state
 from src.control.verifier import VerifyResult, frame_diff_ratio
-from src.control.vision_adapter import ConfirmedMeldFrame, boxes_from_cards, needs_recapture
+from src.control.vision_adapter import ConfirmedMeldFrame, boxes_from_cards, discard_hand_rows, needs_recapture
 from src.rules.game_state import Meld
 from src.rules.legal_actions import LegalActionGenerator
 from src.strategy.adapters import actions_to_legal_actions, game_state_to_observation
@@ -128,14 +128,36 @@ class ExpectedMeld:
         return Counter(self.remaining) == Counter(hand)
 
 
+def _face_match(before, old, frame, new):
+    """只在同尺寸牌框內比對牌面中央，排除邊框；純色、模糊或尺寸變動均不採信。"""
+    import cv2
+    import numpy as np
+
+    if (old.w, old.h) != (new.w, new.h) or min(old.w, old.h) < 32:
+        return None
+    dx, dy = old.w // 10, old.h // 10
+    face = before[old.y+dy:old.y+old.h-dy, old.x+dx:old.x+old.w-dx, :3]
+    area = frame[new.y:new.y+new.h, new.x:new.x+new.w, :3]
+    if face.std(axis=(0, 1)).max() < 25:
+        return None
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(area, face, cv2.TM_CCOEFF_NORMED))
+    if score >= .995 and abs(x-dx) <= 3 and abs(y-dy) <= 3:
+        return score
+    return None
+
+
 class MeldVerifier:
     """接到共用動作執行器，連續兩次看見預期暗牌後才確認副露。"""
 
     def __init__(
         self, expected, controller, vision, frame_size, meld_count, *,
         min_confidence, attempts, poll_interval, sleep, clock, foreground_check, base_verifier,
-        before_frame=None, keep_frames=False,
+        before_frame=None, keep_frames=False, hand_before=None, proof_state=None, proof_region=None,
     ):
+        self.proof_state = proof_state
+        self.proof_region = proof_region
+        self.generation = getattr(controller, "pause_count", None)
+        self.hand_before = hand_before
         self.before_frame = before_frame
         self.poll_details = []
         self.frames = deque(maxlen=6 if keep_frames else 0)
@@ -153,6 +175,61 @@ class MeldVerifier:
         self.base_verifier = base_verifier
         self.confirmed_frame: ConfirmedMeldFrame | None = None
 
+    def _current(self):
+        """交叉核對不得跨暫停、失焦或移動視窗。"""
+        return (self.controller.is_running and self.generation == getattr(self.controller, "pause_count", None)
+                and (not self.foreground_check or self.foreground_check())
+                and self.proof_region is not None and self.proof_region())
+
+    def _proof(self, frame, data, hand, low, detail):
+        """僅碰牌後唯一的分差警告可用原牌面佐證，不能更改牌種或掩蓋其他警告。"""
+        before = self.proof_state
+        if (before is None or self.hand_before is None or self.expected.meld is None
+                or not getattr(self.vision, "hand_reuse", False)
+                or not callable(getattr(getattr(self.vision.detector, "verifier", None), "validate_state", None))
+                or self.expected.meld.meld_type != ActionType.PONG
+                or self.before_frame is None or self.before_frame.shape != frame.shape
+                or before.get("is_my_turn") is not False or before.get("is_animating") is not False
+                or before.get("in_settlement") is not False or before.get("active_animations")
+                or frame.ndim != 3 or frame.shape[2] < 3 or len(low) != 1
+                or not self.expected.matches(hand) or hand.count(low[0]) != 1
+                or not check_state(hand, hand, meld_count=self.meld_count).ok
+                or data.get("is_my_turn") is not True or data.get("is_animating") is not False
+                or data.get("in_settlement") is not False or data.get("action_buttons") != []
+                or data.get("active_animations") or data.get("reaction_target")
+                or (data.get("verification") or {}).get("is_stable") is not True
+                or (data.get("validity") or {}).get("reasons") != ["Low confidence detected in hand slots"]
+                or (before.get("verification") or {}).get("is_stable") is not True
+                or (before.get("validity") or {}).get("is_valid") is not True
+                or needs_recapture(before) or not self._current()):
+            return None
+        cards = data["hand_cards"]
+        old = boxes_from_cards(before["hand_cards"], self.vision.last_back)
+        boxes = boxes_from_cards(cards, self.vision.last_back, margin_as_low=False)
+        flags = [c for c in cards if c.get("low_confidence")]
+        minimum = max(.6, self.min_confidence)
+        if (len(cards) != len(boxes) or len(old) != len(before["hand_cards"])
+                or len(flags) != 1 or not .02 <= flags[0].get("margin", 0) < .03
+                or int(flags[0]["name"]) != low[0] or not flags[0]["confidence"] >= .75
+                or not all(b.confidence >= minimum for b in old + boxes)
+                or discard_hand_rows(old, frame.shape) is None or discard_hand_rows(boxes, frame.shape) is None
+                or Counter(b.tile for b in old) != Counter(self.hand_before)
+                or sum(b.tile == low[0] for b in old) != 1):
+            return None
+        consumed = Counter(self.hand_before) - Counter(hand)
+        tiles = self.expected.meld.tiles
+        if len(tiles) != 3 or len(set(tiles)) != 1 or consumed != Counter({tiles[0]: 2}):
+            return None
+        source = next(b for b in old if b.tile == low[0])
+        target = next(b for b in boxes if b.tile == low[0])
+        if source.confidence < .85:
+            return None
+        score = _face_match(self.before_frame, source, frame, target)
+        if score is None:
+            return None
+        detail.update(face_score=round(score, 6), proof_tile=low[0])
+        return tuple((b.tile, b.x, b.y, b.w, b.h) for b in boxes)
+
     def prepare(self, point):
         """沿用擷取基準影像時的視窗位置／大小檢查。"""
         return self.base_verifier is None or self.base_verifier.prepare(point)
@@ -164,7 +241,9 @@ class MeldVerifier:
         self.poll_details.clear()
         self.frames.clear()
         previous = None
+        proof_last = None
         matched_last = False
+        last_draw = None
         change_ratio = 0.0
         detect_poll = getattr(self.vision, "detect_meld_poll", None)
         shadow = getattr(self.vision, "hand_shadow", None)
@@ -209,7 +288,32 @@ class MeldVerifier:
                 detail["change_ratio"] = change_ratio
             started = self.clock()
 
-            data, reused = detect_poll(frame, previous) if detect_poll else (self.vision.detect(frame), False)
+            # 低信心牌的第二次佐證必須是獨立完整辨識，不接受相同畫面快取。
+            data = None
+            reject_only = False
+            if getattr(self.vision, "hand_reuse", False) and previous is not None:
+                reject_only = (proof_last is None and previous.state.get("is_my_turn") is True
+                               and (previous.state.get("verification") or {}).get("is_stable") is True
+                               and any(c.get("low_confidence") for c in previous.state.get("hand_cards", ())))
+                data = self.vision.reuse_row(frame, previous, Counter(self.expected.remaining),
+                                             reject_only=reject_only)
+            if data is not None:
+                reused = True
+                detail["row_reused"] = True
+                if reject_only:
+                    detail["reject_only"] = True
+            elif proof_last is not None or (self.proof_state is not None and previous is not None
+                                           and any(c.get("low_confidence") for c in previous.state.get("hand_cards", ()))):
+                data, reused = self.vision.detect(frame), False
+            else:
+                data, reused = detect_poll(frame, previous) if detect_poll else (self.vision.detect(frame), False)
+            if getattr(self.vision, "hand_reuse", False):
+                if not self.controller.is_running or self.generation != getattr(self.controller, "pause_count", None):
+                    return result(polls, ERR_CONTROLLER_NOT_RUNNING)
+                if self.foreground_check and not self.foreground_check():
+                    return result(polls, ERR_WINDOW_NOT_FOREGROUND)
+                if (region_guard and not region_guard()) or (self.proof_region and not self.proof_region()):
+                    return result(polls, ERR_FRAME_SIZE_CHANGED)
             detail.update(detect_ms=round((self.clock() - started) * 1000, 2), reused=reused)
             if shadow is not None:
                 interrupted = (not self.controller.is_running
@@ -231,12 +335,45 @@ class MeldVerifier:
                 detail["possible_discard_tile"] = missing[0]
             reason = next((name for name, blocked in (
                 ("settlement", detail["settlement"]), ("animation", detail["animating"]),
-                ("not_my_turn", not detail["my_turn"]), ("low_confidence", low),
+                ("not_my_turn", not detail["my_turn"]), ("low_confidence", low or (reused and reject_only)),
                 ("hand_mismatch", not self.expected.matches(hand)),
             ) if blocked), None)
             if not reason and not check_state(hand, hand, meld_count=self.meld_count).ok:
                 reason = "invalid_hand"
+            proof = None
+            if reason == "low_confidence" and not reused:
+                proof = self._proof(frame, data, hand, low, detail)
+            if proof is not None and proof == proof_last:
+                import numpy as np
+                rows = discard_hand_rows(boxes, frame.shape)
+                if np.array_equal(previous.frame[rows], frame[rows]) and self._current():
+                    # 只建立整合端交接副本。原始辨識和歷史保留低信心標記。
+                    cards = [dict(c, low_confidence=False) for c in data["hand_cards"]]
+                    checked = dict(data, hand_cards=cards,
+                                   validity=self.vision.detector.verifier.validate_state(cards))
+                    if not needs_recapture(checked):
+                        self.confirmed_frame = ConfirmedMeldFrame(
+                            frame, checked, self.vision.last_back, self.min_confidence, self._current)
+                        detail["reason"] = "confirmed_by_face"
+                        return result(polls)
+            proof_last = proof
             previous = ConfirmedMeldFrame(frame, data, self.vision.last_back, self.min_confidence)
+            # 吃碰未消耗原牌且多摸一張。只縮短失敗等待，不能推定副露成功或重點。
+            draw = None
+            if (self.hand_before is not None and reason == "hand_mismatch" and not detail["recap"]
+                    and not data.get("action_buttons") and not data.get("active_animations")
+                    and not data.get("reaction_target")
+                    and (data.get("verification") or {}).get("is_stable") is True
+                    and (data.get("validity") or {}).get("is_valid") is True
+                    and len(hand) == len(data["hand_cards"]) == len(self.hand_before) + 1
+                    and all(box.confidence >= max(.6, self.min_confidence) for box in boxes)
+                    and not (Counter(self.hand_before) - Counter(hand))
+                    and check_state(hand, hand, meld_count=self.meld_count - 1).ok):
+                draw = hand
+                if draw == last_draw:
+                    detail.update(reason=reason, early_stop="unchanged_hand_plus_draw")
+                    return result(polls, ERR_ACTION_TIMEOUT)
+            last_draw = draw
             if reason:
                 detail["reason"] = reason
                 if not getattr(getattr(self.vision, "detector", None), "verifier", None):

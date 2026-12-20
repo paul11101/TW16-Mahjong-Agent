@@ -381,9 +381,13 @@ class GameRunner:
         terminal = False
         vision = pending.check.vision
         shadow = getattr(vision, "hand_shadow", None)
-        if shadow is not None:
+        reuse = getattr(vision, "hand_reuse", False)
+        if shadow is not None or reuse:
             expected = Counter(pending.check.before)
             expected.subtract([pending.tile])
+        if reuse:
+            pending.previous_row, pending.expected_row, pending.row_hits = None, expected, 0
+        if shadow is not None:
             window = shadow.window("discard", expected, pending.check.minimum)
             diagnostics = []
         while True:
@@ -395,13 +399,26 @@ class GameRunner:
             if shadow is not None:
                 vision.shadow_buffer = []
             observed = time.perf_counter()
-            snap = self._safe_observe()
+            if reuse:
+                previous_hits = pending.row_hits
+                previous_row = pending.previous_row
+                vision.discard_window = pending
+            try:
+                snap = self._safe_observe()
+            finally:
+                if reuse:
+                    vision.discard_window = None
+                    if pending.previous_row is previous_row:
+                        pending.previous_row = None  # 擷取失敗時不可跨過缺幀
+                    del previous_row
             ready_at = time.perf_counter()
             pending.observe_ms += (ready_at - observed) * 1000
             error = pending.check.guard()
             if shadow is not None:
                 samples, vision.shadow_buffer = vision.shadow_buffer, None
                 cached = not samples and snap is not None and snap.detail.get("meld_hand_reused", False)
+                if reuse:
+                    cached = cached or pending.row_hits != previous_hits
                 diagnostics.append(window.observe(samples[0] if len(samples) == 1 else None,
                                                   cached=cached, interrupted=bool(error)))
                 del samples
@@ -433,6 +450,8 @@ class GameRunner:
         metrics = dict(discard_resolution=resolution, roi_ready_ms=round(pending.roi_ms, 2),
                        observation_ms=round(pending.observe_ms, 2), compare_ms=round(pending.compare_ms, 3),
                        observations=pending.frames, source=pending.source)
+        if reuse:
+            metrics["hand_row_hits"] = pending.row_hits
         if shadow is not None:
             metrics["hand_shadow"] = diagnostics
         pending.check.report("vision_discard_unconfirmed" if error else "vision_discard_confirmed",
