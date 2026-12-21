@@ -54,7 +54,8 @@ def execute_discard(
     """執行一次出牌點擊，回傳 (回執, 點擊計畫)。計畫失敗時第二個值為 None。"""
 
     def plan_fn() -> PlannedClicks:
-        plan = plan_discard_click(decision, mapper, region)
+        occurrence = pending.occurrence(decision.action.tile, mapper.boxes) if pending is not None else 0
+        plan = plan_discard_click(decision, mapper, region, occurrence=occurrence)
         return PlannedClicks((plan.frame_point,), (plan.screen_point,), detail=plan)
 
     receipt, planned = execute_action(

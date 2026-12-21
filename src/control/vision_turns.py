@@ -29,7 +29,7 @@ from src.control.button_mapper import ButtonMapper, plan_reaction_click
 from src.control.capture import CaptureRegion
 from src.control.errors import ERR_CAPTURE_FAILED, ERR_LOW_CONFIDENCE, ERR_STATE_MISMATCH
 from src.control.event_log import log_info
-from src.control.discard_check import DiscardCheck, PendingDiscard
+from src.control.discard_check import DiscardCheck, PendingDiscard, trusted_turn
 from src.control.game_profile import DesktopWinds
 from src.control.game_runner import PHASE_MY_TURN, PHASE_REACTION, Snapshot
 from src.control.pipeline import EventIds, TurnResult, get_turn_rules_actions, run_discard_turn, to_schema_action
@@ -345,12 +345,31 @@ def make_vision_turns(
                      hand_row_reused=hand_row_reused, confirmation_ms=round((clock() - started) * 1000, 1))
             return True
 
+        def save_poll(frame, index):
+            """沿用桌面除錯佇列，保留補驗證原幀供離線重播。"""
+            path = Path(debug_dir) / f"{game_id}_discard_{ids.next()}_poll_{index}.png"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if queue_image is not None:
+                queue_image(path, frame.copy())
+            else:
+                import cv2
+                ok, encoded = cv2.imencode(".png", frame)
+                if not ok:
+                    raise OSError("discard frame encoding failed")
+                path.write_bytes(encoded.tobytes())
+            return path.name
+
         check = None
         if verify_discard and verifier is not None:
             check = DiscardCheck(
                 tiles, controller, vision, region, foreground=foreground_check,
                 region_guard=region_guard or discard_region_guard, min_confidence=min_confidence,
                 delay=retry_delay, sleep=sleep, clock=clock, observer=discard_observer,
+                confirmed_row=(confirm and not meld_hand_reused and not has_kong and not has_cancel
+                               and trusted_turn(data) and trusted_turn(vision.last_state)
+                               and (data.get("verification") or {}).get("is_stable") is True
+                               and (vision.last_state.get("verification") or {}).get("is_stable") is True),
+                save_poll=save_poll if debug_dir is not None else None,
                 report=partial(log_info, logger, ids.next, game_id),
             )
         return run_discard_turn(
@@ -430,13 +449,19 @@ def make_vision_turns(
             for b in state.get("action_buttons", [])
         ]
 
-    def pass_prompt_signature(frame):
-        """讀取過牌提示的棄牌、來源和可操作按鈕，供逾時後比對。"""
-        observation = vision.read_pass_prompt(frame)
-        if observation is None:
-            return None
-        data, back = observation
+    def pass_prompt_signature(data, back, *, strict=False):
+        """比對棄牌、來源和按鈕，未穩定時要求完整可信的提示。"""
         target = data.get("reaction_target")
+        if strict and (
+            not target or not 0 <= target["tile"] < 34 or target["player_id"] not in (1, 2, 3)
+            or not target.get("confidence", 0) >= .72
+            or any(data.get(k) is not False for k in ("is_my_turn", "is_animating", "in_settlement"))
+            or data.get("active_animations")
+            or any(b.get("low_confidence") or b.get("enabled", True) is not True
+                   or not b.get("confidence", 0) >= MIN_MELD_BUTTON_CONFIDENCE
+                   for b in data.get("action_buttons", ()))
+        ):
+            return None
         actions = {box.action for box in usable(data, back)}
         if target is None or "pass" not in actions or not actions & {"chi", "pong", "kong"}:
             return None
@@ -600,23 +625,45 @@ def make_vision_turns(
 
         confirmed_prompt = None
 
-        def pass_prompt_advanced() -> bool:
+        generation = controller.pause_count
+
+        def pass_current():
+            """補驗證不可跨越暫停、失焦或視窗移位。"""
+            return (controller.observation_current and controller.pause_count == generation
+                    and (foreground_check is None or foreground_check())
+                    and (region_guard is None or region_guard())
+                    and (discard_region_guard is None or discard_region_guard()))
+
+        def pass_prompt_advanced(*, unstable=False) -> bool:
             """確認舊提示已結束，而且下一輪觀察能分辨新的提示。"""
             nonlocal confirmed_prompt
-            if frame is None or (foreground_check is not None and not foreground_check()):
+            if frame is None or not pass_current():
                 return False
-            if confirmed_prompt is None:
-                confirmed_prompt = pass_prompt_signature(frame)
-                if confirmed_prompt is None:
+            if unstable:
+                # 使用點擊前已重拍的結果，不再對舊圖跑一次模板。
+                previous = pass_prompt_signature(data, vision.last_back, strict=True)
+                initial = (snap.data or {}).get("reaction_target") or {}
+                if not previous or previous[0] != (initial.get("tile"), initial.get("player_id")):
                     return False
+            else:
+                if confirmed_prompt is None:
+                    old = vision.read_pass_prompt(frame)
+                    confirmed_prompt = pass_prompt_signature(*old) if old else None
+                previous = confirmed_prompt
+            if previous is None or not pass_current():
+                return False
             current_frame = controller.capture()
-            if current_frame is None or current_frame.shape != frame.shape:
+            if current_frame is None or current_frame.shape != frame.shape or not pass_current():
                 return False
-            current = pass_prompt_signature(current_frame)
-            if current is None:
+            observation = vision.read_pass_prompt(current_frame)
+            current = pass_prompt_signature(*observation, strict=unstable) if observation else None
+            if current is None or not pass_current():
                 return False
-            (old_tile, old_player), old_actions = confirmed_prompt
+            (old_tile, old_player), old_actions = previous
             (new_tile, new_player), new_actions = current
+            # 像素仍在變動時，只有換人且換牌才足以確認舊提示已結束。
+            if unstable and (old_tile == new_tile or old_player == new_player):
+                return False
             if (old_tile, old_player) == (new_tile, new_player):
                 return False
 
@@ -630,7 +677,8 @@ def make_vision_turns(
                 return False
 
             log_info(logger, ids.next, game_id, "vision_pass_prompt_advanced",
-                     previous_tile=old_tile, previous_player=old_player, previous_buttons=sorted(old_actions),
+                     unstable=unstable, previous_tile=old_tile, previous_player=old_player,
+                     previous_buttons=sorted(old_actions),
                      next_tile=new_tile, next_player=new_player, next_buttons=sorted(new_actions))
             return True
 
@@ -657,6 +705,8 @@ def make_vision_turns(
             foreground_check=foreground_check, verifier=active_verifier,
             verification_roi=verification_roi, retry=active_retry,
             already_done=pass_prompt_advanced if chosen == "pass" and frame is not None else None,
+            confirm_unstable=(partial(pass_prompt_advanced, unstable=True)
+                              if chosen == "pass" and frame is not None else None),
         )
         if expected is not None and receipt.ui_action_executed:
             if receipt.state_verified:

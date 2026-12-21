@@ -198,6 +198,9 @@ def _verify_discard(result, check, verifier, retry, record, index, pending, tile
         started = time.perf_counter()
         error = check(source)
         elapsed = (time.perf_counter() - started) * 1000
+        if error == ERR_ACTION_TIMEOUT and pending is not None and pending.check.draw_candidate is not None:
+            pending.start(tile, source)
+            return result  # 不重點、不先發布成功，等待主迴圈核對。
         if error == ERR_ACTION_TIMEOUT and source == "timeout":
             result = verifier.wait(timeout=retry.grace_wait)
             record(result, "grace", index)
@@ -241,7 +244,7 @@ def execute_action(
     verifier：src.control.verifier.Verifier（prepare / wait）；None 代表不驗證。
     verification_roi：使用 ActionVerifier 時可指定畫面像素範圍，點擊座標與驗證範圍各自獨立。
     retry：RetryPolicy；None 代表不重試。需要 verifier 才會生效（沒有驗證就不知道要不要重試）。
-    confirm_unstable：桌面出牌專用的唯讀補驗證，不進入重點流程。
+    confirm_unstable：桌面出牌或過牌的唯讀補驗證，不進入重點流程。
     check_discard：啟用時取代原逾時重試，連一般成功與 grace 都核對實際少牌。
     already_done：遊戲層級確認「這個動作其實已經生效了」（例如重新觀察牌桌，畫面指紋已改變）。
         像素驗證可能漏看（ROI 內剛好沒有明顯變化），這時重點會造成重複點擊；
@@ -386,7 +389,7 @@ def execute_action(
                 confirmed = _game_confirmed(confirm_unstable)
                 check = VerifyResult(True, confirmed, (time.perf_counter() - check_start) * 1000,
                                      0, result.change_ratio, None if confirmed else result.error)
-                record(check, "discard_state", index)
+                record(check, "game_state" if action_id == "pass" else "discard_state", index)
                 if confirmed:
                     result = check
                     late_success = True
