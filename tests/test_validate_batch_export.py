@@ -158,6 +158,171 @@ def test_w13_partition_quarantines_whole_shard_on_any_reserved_seed(
     )
 
 
+@pytest.fixture
+def w13_continuation(tmp_path, exported_game):
+    base = tmp_path / "source"
+    base.mkdir()
+    generated = generate_batch_data(
+        1, 1, 812, tmp_path / "generated",
+        opponent_pool=OpponentPool({"balanced": 1}),
+    )[0]
+    contents = [b"\n".join(exported_game) + b"\n", generated.read_bytes()]
+    names = ["first.jsonl", "continuation_000001/second.jsonl"]
+    entries = []
+    for name, data in zip(names, contents):
+        path = base / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        metadata_name = str(path.with_suffix(".meta.json").relative_to(base)).replace("\\", "/")
+        entry = {
+            "file": name,
+            "metadata_file": metadata_name,
+            "sha256": sha256(data).hexdigest(),
+            "complete_games": 1,
+            "effective_decisions": len(data.splitlines()),
+        }
+        (base / metadata_name).write_text(json.dumps(entry), encoding="utf-8")
+        entries.append(entry)
+    teacher = {"version": "baseline_style_wrapper_v1"}
+    manifest = {
+        "teacher": teacher, "shards": entries, "complete_games": 2,
+        "effective_decisions": sum(row["effective_decisions"] for row in entries),
+    }
+    marker = {
+        "teacher": teacher, "delivery_ready": True, "validation_errors": 0,
+        "reserved_seed_overlaps": [], "shards": [entries[0]],
+        "sha256_verified_shards": 1, "complete_games": 1,
+        "effective_decisions": entries[0]["effective_decisions"],
+    }
+    handoff = {
+        "teacher_version": teacher["version"],
+        "readable_normal_files": [
+            {"path": str(base / row["file"]), "games": row["complete_games"],
+             "effective_decisions": row["effective_decisions"]}
+            for row in entries
+        ],
+        "isolated_bad_files": [], "readable_file_count": 2,
+        "isolated_file_count": 0, "complete_games": 2,
+        "effective_decisions": manifest["effective_decisions"],
+    }
+    for name, data in (
+        ("manifest.json", manifest), ("validation_summary.json", marker),
+        ("handoff.json", handoff),
+        ("reserved.json", {"val_seeds": [100], "test_seeds": [101]}),
+    ):
+        (base / name).write_text(json.dumps(data), encoding="utf-8")
+    return base, entries
+
+
+def test_w13_continuation_reconciles_marker_handoff_and_shard_totals(w13_continuation):
+    base, entries = w13_continuation
+    available, quarantined = build_w13_shard_lists(
+        base / "manifest.json", base / "validation_summary.json", base / "reserved.json",
+    )
+    expected = sum(row["effective_decisions"] for row in entries)
+    assert available["shard_count"] == 2
+    assert quarantined["shard_count"] == 0
+    assert available["handoff_reconciled"] is True
+    assert available["effective_decisions"] == expected
+    assert sum(row["effective_decisions"] for row in available["shards"]) == expected
+
+
+def test_w13_cli_applies_reserved_seed_file_and_reports_stale_handoff(
+    w13_continuation, tmp_path,
+):
+    base, entries = w13_continuation
+    seeds = tmp_path / "reserved_extra.json"
+    seeds.write_text("[812]", encoding="utf-8")
+    available_path = tmp_path / "available.json"
+    quarantine_path = tmp_path / "quarantined.json"
+    result = main([
+        "--w13-split", "--generation-manifest", str(base / "manifest.json"),
+        "--completion-marker", str(base / "validation_summary.json"),
+        "--reserved-seed-config", str(base / "reserved.json"),
+        "--reserved-seeds-file", str(seeds),
+        "--available-list", str(available_path),
+        "--quarantine-list", str(quarantine_path),
+    ])
+    available = json.loads(available_path.read_text(encoding="utf-8"))
+    quarantined = json.loads(quarantine_path.read_text(encoding="utf-8"))
+    assert result == 1
+    assert available["effective_decisions"] == entries[0]["effective_decisions"]
+    assert available["handoff_reconciled"] is False
+    assert quarantined["shard_count"] == 1
+    assert quarantined["shards"][0]["file"] == entries[1]["file"]
+    assert any("812" in reason for reason in quarantined["shards"][0]["reasons"])
+
+
+def test_w13_rejects_mismatched_handoff_total(w13_continuation):
+    base, _ = w13_continuation
+    path = base / "handoff.json"
+    handoff = json.loads(path.read_text(encoding="utf-8"))
+    handoff["effective_decisions"] += 1
+    path.write_text(json.dumps(handoff), encoding="utf-8")
+    with pytest.raises(ValueError, match="handoff totals"):
+        build_w13_shard_lists(
+            base / "manifest.json", base / "validation_summary.json", base / "reserved.json",
+        )
+
+
+def test_w13_requires_handoff_for_incomplete_completion_marker(w13_continuation):
+    base, _ = w13_continuation
+    (base / "handoff.json").unlink()
+    with pytest.raises(ValueError, match="handoff is missing"):
+        build_w13_shard_lists(
+            base / "manifest.json", base / "validation_summary.json", base / "reserved.json",
+        )
+
+
+def test_w13_keeps_handoff_quarantine(w13_continuation):
+    base, entries = w13_continuation
+    path = base / "handoff.json"
+    handoff = json.loads(path.read_text(encoding="utf-8"))
+    removed = handoff["readable_normal_files"].pop()
+    handoff["isolated_bad_files"].append({"path": removed["path"], "reasons": ["replay failed"]})
+    handoff["readable_file_count"] = 1
+    handoff["isolated_file_count"] = 1
+    handoff["complete_games"] = 1
+    handoff["effective_decisions"] = entries[0]["effective_decisions"]
+    path.write_text(json.dumps(handoff), encoding="utf-8")
+    available, quarantined = build_w13_shard_lists(
+        base / "manifest.json", base / "validation_summary.json", base / "reserved.json",
+    )
+    assert available["handoff_reconciled"] is True
+    assert quarantined["shards"][0]["file"] == entries[1]["file"]
+    assert "replay failed" in quarantined["shards"][0]["reasons"][0]
+
+
+def test_w13_does_not_overwrite_shard_metadata(w13_continuation, tmp_path):
+    base, entries = w13_continuation
+    metadata = base / entries[0]["metadata_file"]
+    before = metadata.read_bytes()
+    quarantine_path = tmp_path / "quarantined.json"
+    with pytest.raises(SystemExit) as exc:
+        main([
+            "--w13-split", "--generation-manifest", str(base / "manifest.json"),
+            "--completion-marker", str(base / "validation_summary.json"),
+            "--reserved-seed-config", str(base / "reserved.json"),
+            "--available-list", str(metadata), "--quarantine-list", str(quarantine_path),
+        ])
+    assert exc.value.code == 2
+    assert metadata.read_bytes() == before
+    assert not quarantine_path.exists()
+
+
+@pytest.mark.parametrize("bad_path", ["../outside.jsonl", "C:\\outside.jsonl"])
+def test_w13_rejects_escaping_manifest_path(w13_continuation, bad_path):
+    base, _ = w13_continuation
+    path = base / "manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["shards"][1]["file"] = bad_path
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid shard path"):
+        build_w13_shard_lists(
+            path, base / "validation_summary.json", base / "reserved.json",
+        )
+
+
 def test_census_counts_only_the_agreed_teacher_version(tmp_path):
     dataset = generate_batch_data(
         1, 1, 813, tmp_path, opponent_pool=OpponentPool({"balanced": 1}),

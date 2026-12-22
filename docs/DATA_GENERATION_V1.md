@@ -142,6 +142,10 @@ python .\scripts\validate_dataset.py --w13-split
 
 若資料不在預設位置，可用 `--generation-manifest`、`--completion-marker`、`--reserved-seed-config` 指定來源，並用 `--available-list`／`--quarantine-list` 指定輸出位置。
 
+續產後，原完成標記可能只涵蓋舊分檔。此時必須有涵蓋完整 manifest 的 `handoff.json`；程式預設讀取 manifest 同目錄的報表，也可用 `--completion-handoff` 指定。原標記與交接報表分別逐檔比對，之後仍會重新驗證每個分檔及其 SHA-256。`--reserved-seeds` 和 `--reserved-seeds-file` 可追加保留種子，不會取代設定中的驗證／測試種子。
+
+若重新驗證導致可用分檔與既有 handoff 不一致，仍會輸出兩份清單、設定 `handoff_reconciled` 為 `false`，並以狀態碼 1 提醒重新交接。清單中的總筆數是可用分檔的加總；原 manifest 總數則等於可用與隔離分檔的原始計數之和。這些是原始牌譜索引，不是模型可直接解碼的 `TrainingSample` JSONL；訓練前仍需依既有轉檔流程處理。
+
 ## JSONL 紀錄範例
 
 以下為單筆紀錄形狀範例；實際資料每局會有多筆決策，只有最後一筆包含 `game_metadata.terminal`。
