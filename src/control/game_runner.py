@@ -159,6 +159,8 @@ class GameRunner:
         strategy_version: str | None = None,
         decision_ms_fn: Callable[[], float | None] | None = None,
         game_over_probe: Callable[[], bool] | None = None,
+        observe_failure_probe: Callable[[], bool] | None = None,
+        click_spans: list[tuple[float, float]] | None = None,
     ) -> None:
         if max_step_attempts < 1 or max_steps < 1 or max_observe_failures < 1:
             raise ValueError("max_step_attempts / max_steps / max_observe_failures 至少為 1")
@@ -183,6 +185,8 @@ class GameRunner:
         self.strategy_version = strategy_version
         self.decision_ms_fn = decision_ms_fn
         self.game_over_probe = game_over_probe
+        self.observe_failure_probe = observe_failure_probe
+        self.click_spans = click_spans
 
         self.records: list[StepRecord] = []
         self.error_counts: Counter[str] = Counter()
@@ -368,6 +372,21 @@ class GameRunner:
             "steps": [asdict(r) for r in self.records],
         })
 
+    @staticmethod
+    def _hand_count_collapsed(pending):
+        """只對首幀牌差吻合、接著連兩幀少辨識多張的情況開放唯讀重拍。"""
+        if (pending.frames != 3 or pending.suspect is not None or pending.check.draw_candidate is not None
+                or len(pending.frame_checks) != 3):
+            return False
+        first, drop, last = pending.frame_checks
+        expected = len(pending.check.before) - 1
+        # reuse_row 先核對上一幀的牌種、重複張數及信心，通過後才會回報像素改變。
+        # 這只能延長觀察，不能代替 evaluate 的穩定性及指定牌核對。
+        return (first.get("reason") == "unstable" and first.get("count") == expected
+                and drop.get("row") == "row_pixels_changed" and drop.get("reason") == "invalid"
+                and last.get("reason") in ("invalid", "unstable")
+                and all(0 < f.get("count", 0) <= expected - 2 for f in (drop, last)))
+
     def _settle_discard(self, record, result):
         """在正常觀察中結清上一個動作；成功的快照直接交回主迴圈，不再抓第二張。"""
         pending = result.pending
@@ -377,6 +396,7 @@ class GameRunner:
                   decision_id=result.receipt.decision_id, source=pending.source,
                   roi_ready_ms=pending.roi_ms)
         failures = 0
+        recovery = False
         snap = None
         terminal = False
         vision = pending.check.vision
@@ -387,6 +407,7 @@ class GameRunner:
             expected.subtract([pending.tile])
         if reuse:
             pending.previous_row, pending.expected_row, pending.row_hits = None, expected, 0
+            pending.frame_checks = []
         if shadow is not None:
             window = shadow.window("discard", expected, pending.check.minimum)
             diagnostics = []
@@ -398,8 +419,10 @@ class GameRunner:
             # 不重設暫停代次。跨過暫停、停止或失焦的快照一律作廢。
             if shadow is not None:
                 vision.shadow_buffer = []
+            poll_start = self._clock()
             observed = time.perf_counter()
             if reuse:
+                checks_before = len(pending.frame_checks)
                 previous_hits = pending.row_hits
                 previous_row = pending.previous_row
                 vision.discard_window = pending
@@ -413,6 +436,10 @@ class GameRunner:
                     del previous_row
             ready_at = time.perf_counter()
             pending.observe_ms += (ready_at - observed) * 1000
+            if reuse and len(pending.frame_checks) == checks_before:
+                # 沒有進入辨識或辨識中斷時，保留幀序，避免誤記為未穩定。
+                pending.frame_checks.append(dict(path="none", reason="no_snapshot" if snap is None else "other",
+                                                 ms=round((ready_at - observed) * 1000, 2)))
             error = pending.check.guard()
             if shadow is not None:
                 samples, vision.shadow_buffer = vision.shadow_buffer, None
@@ -433,10 +460,22 @@ class GameRunner:
                 error = pending.check.guard() or error
                 break
             failures = failures + 1 if snap is None else 0
-            if failures >= self.max_observe_failures:
-                error = ERR_DISCARD_UNCONFIRMED
-                break
-            self._sleep(self.poll_interval)
+            if recovery:
+                # 不重設原期限，兩張新畫面後一律定案；禁止重點或無限延長。
+                if pending.frames >= 5:
+                    error = ERR_DISCARD_UNCONFIRMED
+                    break
+            elif failures >= self.max_observe_failures:
+                if not reuse or not self._hand_count_collapsed(pending):
+                    error = ERR_DISCARD_UNCONFIRMED
+                    break
+                recovery = True
+                self._log("discard_count_recheck", step=record.index, tile=pending.tile,
+                          counts=[f["count"] for f in pending.frame_checks])
+            # 僅調整出牌核對的重拍間隔，慢辨識已花掉的時間不重複等待。
+            remaining = self.poll_interval - (self._clock() - poll_start)
+            if remaining > 0:
+                self._sleep(remaining)
 
         final = pending.publish(error)
         # 取消槓的點擊發生在棄牌前，合併回執仍保留該段耗時。
@@ -452,6 +491,10 @@ class GameRunner:
                        observations=pending.frames, source=pending.source)
         if reuse:
             metrics["hand_row_hits"] = pending.row_hits
+            metrics["frame_checks"] = pending.frame_checks
+            if recovery and pending.frames > 3:
+                metrics["count_recheck_frames"] = pending.frames - 3
+            metrics["control_hits"] = sum(f["path"] == "row_controls" for f in pending.frame_checks)
         if shadow is not None:
             metrics["hand_shadow"] = diagnostics
         pending.check.report("vision_discard_unconfirmed" if error else "vision_discard_confirmed",
@@ -506,6 +549,19 @@ class GameRunner:
                 self._observe_failures += 1
                 if self._observe_failures >= self.max_observe_failures:
                     self._observe_failures = 0
+                    if self.observe_failure_probe is not None:
+                        # 只接受唯讀終局證據，不能將探測結果當成新回合或重送先前動作。
+                        try:
+                            ended = self.observe_failure_probe()
+                        except Exception as exc:
+                            self._log("settlement_probe_error", error=f"{type(exc).__name__}: {exc}")
+                            ended = False
+                        if not self.controller.observation_current:
+                            continue
+                        if ended:
+                            self._log("game_over_after_observe_failures", failures=self.max_observe_failures)
+                            finished, reason = True, "game_over"
+                            break
                     self._pause_for_human(ERR_OBSERVE_FAILED)
                 else:
                     self._sleep(self.poll_interval)
@@ -555,12 +611,25 @@ class GameRunner:
                 break
 
             terminal = False
+            if self.click_spans is not None:
+                self.click_spans.clear()
             record, result, raised = self._act(snap, len(self.records), attempt)
             if getattr(result, "pending", None) is not None:
                 self._acted = _Acted(fp, self._clock(), expect_change=True)
                 ready_ms = (result.pending.action_started - ready_at) * 1000
                 record, result, ready, terminal = self._settle_discard(record, result)
                 record.detail["ready_to_action_ms"] = round(ready_ms, 2)
+            if self.click_spans and record.ui_action_executed:
+                # 從可用快照起算，包含策略與重拍。多次點擊間的等待歸在操作段。
+                first, last = self.click_spans[0][0], self.click_spans[-1][1]
+                timing = dict(
+                    ready_to_click_ms=round((first - ready_at) * 1000, 2),
+                    click_span_ms=round((last - first) * 1000, 2),
+                    post_click_ms=round((time.perf_counter() - last) * 1000, 2),
+                    physical_calls=len(self.click_spans),
+                )
+                record.detail.update(timing)
+                self._log("click_timing", step=record.index, action_id=record.action_id, **timing)
             self.records.append(record)
             self._save_record()
             self._log(

@@ -43,6 +43,7 @@ class MouseController:
         self.duration = duration
         self.hover_delay = hover_delay  # > 0：先移動到目標、等這麼久，再點擊
         self._sleep = sleep
+        self.click_spans = None  # 真人桌按步收集，其他入口不保留紀錄。
 
     def warmup(self) -> None:
         """提前載入 pyautogui，避免第一次點擊多花 import 的時間。沒裝 pyautogui 會拋 ImportError。"""
@@ -63,12 +64,17 @@ class MouseController:
                 self._sleep(self.hover_delay)
             if guard:
                 guard()
-            pyautogui.click(x=x, y=y)
-            return
+            options = {}
+        else:
+            if guard:
+                guard()
+            options = {"duration": self.duration}
 
-        if guard:
-            guard()
-        pyautogui.click(x=x, y=y, duration=self.duration)
+        # 只記錄成功返回的實體呼叫。包含 PyAutoGUI 自身的等待，不代表遊戲接收時間。
+        started = time.perf_counter()
+        pyautogui.click(x=x, y=y, **options)
+        if self.click_spans is not None:
+            self.click_spans.append((started, time.perf_counter()))
 
     def move(self, x: int, y: int, *, duration: float = 0.4) -> None:
         """只移動不點擊（hover 檢查座標用）。"""

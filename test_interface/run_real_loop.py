@@ -18,10 +18,15 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter, deque
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
+
+# CLI 入口才量測載入時間，避免測試或長時間 import 被算成啟動耗時。
+_IMPORT_START = time.perf_counter() if __name__ == "__main__" else None
 
 import numpy as np
 
@@ -30,6 +35,7 @@ from src.control.errors import ERR_ACTION_TIMEOUT
 from src.control.event_log import log_info
 from src.control.game_profile import ITAIWANMJ16, DesktopWinds, add_desktop_wind_args
 from src.control.game_runner import GameRunner, PHASE_REACTION
+from src.control.util import p95
 from src.control.hotkeys import DEFAULT_BINDINGS, HotkeyWatcher
 from src.control.hand_shadow import HandShadow
 from src.control.mouse import CountingMouse, MouseController, RepeatClickMouse
@@ -39,6 +45,7 @@ from src.control.state_guard import StateGuard
 from src.control.tile_mapper import TileMapper
 from src.control.vision_adapter import (
     DetectorVision, VisionObserver, boxes_from_cards, changed_action_areas, discard_hand_rows,
+    normalize_frame,
 )
 from src.control.vision_turns import make_vision_turns
 from src.control.window import WindowNotFoundError
@@ -118,12 +125,72 @@ def _save_image(path, image):
     path.write_bytes(encoded.tobytes())
 
 
+def wait_for_settlement(controller, vision, current, shape, report, *, timeout=5.0,
+                        clock=time.monotonic, sleep=time.sleep):
+    """只讀新畫面的控制區。胡牌和自摸動畫只作線索，須看到結算或流局。"""
+    controls = getattr(vision.detector, "detect_controls", None)
+    if not callable(controls):
+        report("settlement_wait_end", reason="controls_unavailable")
+        return None
+    deadline = clock() + timeout
+    streak = 0
+    polls = 0
+    reason = "timeout"
+    while clock() < deadline:
+        if not controller.observation_current or not current():
+            reason = "interrupted"
+            break
+        frame = controller.capture()
+        if frame is None or frame.shape[:2] != shape:
+            reason = "capture_failed" if frame is None else "size_changed"
+            break
+        if not controller.observation_current or not current():
+            reason = "interrupted"
+            break
+        image, _ = normalize_frame(frame, vision.base_height)
+        state = controls(image)
+        polls += 1
+        if not controller.observation_current or not current():
+            reason = "interrupted"
+            break
+        if clock() >= deadline:
+            break
+        animations = state.get("active_animations") or []
+        # 既有流局橫幅可直接收尾。結算按鈕則要求連續兩張新畫面，避免過場誤判。
+        draw = "anim_round_draw" in animations
+        settlement = state.get("in_settlement") is True
+        streak = streak + 1 if settlement else 0
+        report("settlement_poll", poll=polls, settlement=settlement, animations=animations,
+               win_animation=bool({"anim_hu", "anim_zimo"}.intersection(animations)), streak=streak)
+        if draw or streak >= 2:
+            report("settlement_wait_end", reason="round_draw" if draw else "settlement", polls=polls)
+            return frame
+        sleep(max(0., min(.25, deadline - clock())))
+    report("settlement_wait_end", reason=reason, polls=polls)
+    return None
+
+
+def discard_cache_summary(records):
+    """只統計出牌後第二幀起的重拍；第一幀尚無可比對的舊畫面。"""
+    checks = [frame for step in records for frame in step.detail.get("frame_checks", [])[1:]]
+    if not checks:
+        return None
+    hits = Counter(f.get("controls") for f in checks if f.get("row") == "hit")
+    regions = Counter(name for f in checks for name in f.get("changed_regions", ()))
+    reasons = Counter(f.get("row", "no_snapshot") for f in checks if f.get("row") != "hit")
+    return (f"出牌重拍 {len(checks)} 幀，手牌沿用 {sum(hits.values())}，"
+            f"控制區全數沿用 {hits['full_hit']}、部分沿用 {hits['partial_hit']}，"
+            f"區域變動 {dict(regions)}，手牌未沿用原因 {dict(reasons)}")
+
+
 def main() -> int:
+    main_start = time.perf_counter()
     parser = build_parser()
     args = parser.parse_args()
     configure_recording(parser, args)
     desktop_winds = DesktopWinds(dealer=args.dealer, round_wind=args.round_wind)
 
+    policy_start = time.perf_counter()
     if args.policy == "baseline":
         policy = ActionPolicy(include_candidate_scores=False)
     else:
@@ -137,9 +204,11 @@ def main() -> int:
 
     if args.record_round:
         print(f"收集真人桌 {args.table_id.strip()}。請從發牌前啟動，結算後回到終端機輸入本局淨分。")
+    session_start = time.perf_counter()
     session = open_session(args)
     if session is None:
         return 1
+    vision_start = time.perf_counter()
     game_id = "realloop_" + datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     record_path = f"{args.log_dir}/{game_id}.game.json"
     recorder = None
@@ -151,11 +220,26 @@ def main() -> int:
         scan_record_targets=args.record_round,
     )
     vision.hand_reuse = args.hand_reuse
+    vision.reuse_discard_controls = args.hand_reuse
     if args.hand_shadow:
         vision.hand_shadow = HandShadow()
     own_melds = [] if args.auto_melds else None
+    mouse_start = time.perf_counter()
     raw_mouse = MouseController(duration=args.move_duration, hover_delay=args.hover_delay)
     raw_mouse.warmup()
+    raw_mouse.click_spans = []
+    ready = time.perf_counter()
+    startup = dict(
+        imports=None if _IMPORT_START is None else round((main_start - _IMPORT_START) * 1000),
+        arguments=round((policy_start - main_start) * 1000),
+        policy=round((session_start - policy_start) * 1000),
+        window=round((vision_start - session_start) * 1000),
+        vision=round((mouse_start - vision_start) * 1000),
+        mouse=round((ready - mouse_start) * 1000),
+    )
+    print(f"啟動分段(ms) 模組 {startup['imports']}、參數 {startup['arguments']}、"
+          f"策略載入與暖機 {startup['policy']}、視窗 {startup['window']}、"
+          f"視覺初始化 {startup['vision']}、滑鼠 {startup['mouse']}", flush=True)
     repeat_mouse = RepeatClickMouse(raw_mouse, args.clicks, gap=args.click_gap)
     mouse = CountingMouse(repeat_mouse)
 
@@ -166,6 +250,7 @@ def main() -> int:
             vision.detector.template_executor = executor
         ids = EventIds()
         log_info(logger, ids.next, game_id, "vision_settings", template_workers=args.template_workers,
+                 startup_ms=startup,
                  hand_reuse=args.hand_reuse, fast_meld=args.fast_meld, hand_shadow=args.hand_shadow)
         with controller_session(args, game_id, session, logger=logger, mouse=mouse) as (
             controller, verifier, retry,
@@ -178,6 +263,7 @@ def main() -> int:
             def capture_for_observation():
                 """保留最近一次辨識的原始畫面，供逾時前後比對。"""
                 nonlocal last_observed_frame
+                last_observed_frame = None  # 擷取例外時不可誤存上一張
                 last_observed_frame = controller.capture()
                 return last_observed_frame
 
@@ -245,7 +331,8 @@ def main() -> int:
                         print(f"截圖寫入失敗 {path.name}：{exc}")
                         log_info(logger, ids.next, game_id, "debug_image_failed", image=path.name, error=str(exc))
                     else:
-                        log_info(logger, ids.next, game_id, "debug_image_saved", image=path.name)
+                        kind = "discard_poll_saved" if path.name.startswith(f"{game_id}_discard_") else "debug_image_saved"
+                        log_info(logger, ids.next, game_id, kind, image=path.name)
 
             def queue_image(path, image):
                 """保留所有故障畫面，佇列滿時先排空以限制記憶體。"""
@@ -253,6 +340,78 @@ def main() -> int:
                 if len(pending_images) >= 10:
                     finish_images(wait=True)
                 pending_images.append((path, images.submit(_save_image, path, image)))
+
+            failures = deque(maxlen=3)
+            incident = 0
+
+            def current():
+                """避免把其他視窗當作結算證據。"""
+                return session.locator.is_foreground() and discard_region_current()
+
+            def observe():
+                """只暫存連續失敗的原始影像，正常觀察不額外擷取或寫檔。"""
+                if vision.discard_window is not None:
+                    # 待核對棄牌有獨立守衛及診斷，不列入主迴圈的連續失敗。
+                    return observer.snapshot()
+                try:
+                    snap = observer.snapshot()
+                except Exception as exc:
+                    failures.append((None, dict(reason="exception", error=type(exc).__name__)))
+                    raise
+                if snap is not None:
+                    failures.clear()
+                    return snap
+                frame = last_observed_frame
+                if frame is None or not controller.observation_current or not current():
+                    failures.append((None, dict(reason="capture_failed" if frame is None else "interrupted")))
+                    return None
+                state = vision.last_state or {}
+                valid = state.get("validity") or {}
+                stable = (state.get("verification") or {}).get("is_stable")
+                reason = ("invalid_hand" if valid.get("need_recap") or valid.get("is_valid") is False
+                          else "unstable" if stable is False else "no_snapshot")
+                failures.append((frame, dict(reason=reason, stable=stable, validity=valid.get("reasons", []),
+                                             hand_count=len(state.get("hand_cards") or ()),
+                                             animations=state.get("active_animations") or [])))
+                return None
+
+            def probe_failures():
+                """在三次失敗後保留診斷，讀取控制區直到明確終局或交回原暫停流程。"""
+                nonlocal incident
+                incident += 1
+                prefix = Path(args.log_dir) / f"{game_id}_observe_{incident}"
+
+                def report(kind, **fields):
+                    """同一次失敗的圖片、辨識原因和終局結果共用編號。"""
+                    log_info(logger, ids.next, game_id, kind, incident=incident, **fields)
+
+                def save(label, frame):
+                    """證據寫入失敗不應改變終局判定。"""
+                    path = prefix.with_name(f"{prefix.name}_{label}.png")
+                    try:
+                        if args.hand_reuse:
+                            queue_image(path, frame)
+                        else:
+                            _save_image(path, frame)
+                        return path.name
+                    except Exception as exc:
+                        report("debug_image_failed", image=path.name, error=str(exc))
+                        return None
+
+                final = None
+                try:
+                    if not failures or failures[-1][0] is None:
+                        report("settlement_wait_end", reason="no_fresh_frame")
+                        return False
+                    final = wait_for_settlement(controller, vision, current, (session.height, session.width), report)
+                    return final is not None
+                finally:
+                    for index, (frame, info) in enumerate(failures, 1):
+                        name = save(index, frame) if frame is not None else None
+                        report("observe_failure", attempt=index, image=name, **info)
+                    failures.clear()
+                    if final is not None:
+                        report("settlement_evidence", image=save("end", final))
 
             turns = make_vision_turns(
                 controller, vision, mapper, guard, session.region,
@@ -293,6 +452,8 @@ def main() -> int:
                 import cv2
 
                 nonlocal pause_count
+                if not current():
+                    return  # 失焦或視窗移動時，不擷取其他視窗作為暫停證據。
                 pause_count += 1
                 prefix = Path(args.log_dir) / f"{game_id}_pause_{pause_count}_{error or 'pause'}"
                 frame = controller.capture()
@@ -318,8 +479,9 @@ def main() -> int:
                     print(f"📷 已存畫面：{path}")
 
             runner = GameRunner(
-                controller, game_id=game_id,
-                observe_fn=observer.snapshot, turn_fns=turns,
+                controller, game_id=game_id, click_spans=raw_mouse.click_spans,
+                observe_fn=observe, turn_fns=turns,
+                observe_failure_probe=probe_failures,
                 logger=logger, next_event_id=ids.next, record_path=record_path,
                 poll_interval=args.poll, advance_timeout=args.advance_timeout,
                 idle_timeout=args.idle_timeout or None, pause_timeout=args.pause_timeout,
@@ -356,6 +518,18 @@ def main() -> int:
         print("每次動作 latency(ms)：" + ", ".join(f"{v:.0f}" for v in s.latencies_ms))
     if s.latency_p95_ms is not None:
         print(f"latency p95：{s.latency_p95_ms:.0f} ms（樣本 {len(s.latencies_ms)}，企劃書要求 ≤ 2000）")
+    for label, discard in (("出牌", True), ("反應", False)):
+        samples = [r.detail for r in runner.records if "ready_to_click_ms" in r.detail
+                   and (r.action_id or "").startswith("discard_") == discard]
+        if samples:
+            parts = []
+            for key, name in (("ready_to_click_ms", "快照就緒至首點"), ("click_span_ms", "點擊段"),
+                              ("post_click_ms", "末點返回至步驟結束")):
+                values = [row[key] for row in samples]
+                parts.append(f"{name} {sum(values)/len(values):.0f}/{p95(values):.0f}")
+            print(f"{label}分段 平均/p95(ms)（{len(samples)} 筆）" + "、".join(parts))
+    if args.hand_reuse and (cache_summary := discard_cache_summary(runner.records)):
+        print(cache_summary)
     print(f"JSONL：{args.log_dir}/{game_id}.jsonl")
     if args.hand_shadow:
         for line in vision.hand_shadow.lines():

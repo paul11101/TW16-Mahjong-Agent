@@ -173,11 +173,22 @@ class MahjongDetector:
 
         return buttons
 
+    @staticmethod
+    def control_roi(image, kind):
+        """讓完整偵測和重拍比對共用相同的像素邊界與取整方式。"""
+        top, left, width, height = {
+            "animation": (.30, .25, .50, .40),
+            "buttons": (.45, .40, .55, .45),
+            "arrow": (.60, .42, .16, .12),
+            "settlement": (.85, .02, .96, .15),
+        }[kind]
+        h, w = image.shape[:2]
+        return dict(top=int(h * top), left=int(w * left), width=int(w * width), height=int(h * height))
+
     def detect_animation(self, image, anim_keys, threshold=0.70, current_scale=0.4):
         if not anim_keys:
             return False, []
-        img_h, img_w = image.shape[:2]
-        center_roi = {'top': int(img_h * 0.30), 'left': int(img_w * 0.25), 'width': int(img_w * 0.50), 'height': int(img_h * 0.40)}
+        center_roi = self.control_roi(image, "animation")
         anims = match_templates_in_crop(image, center_roi, self.small_templates_gray, self.templates, anim_keys, threshold, current_scale, executor=self.template_executor)
         return len(anims) > 0, [a['name'] for a in anims]
 
@@ -203,30 +214,39 @@ class MahjongDetector:
         return False
 
     def detect_turn_and_settlement(self, image, current_scale=0.4, *, kong_prompt=False):
-        img_h, img_w = image.shape[:2]
-        indicator_roi = {'top': int(img_h * 0.60), 'left': int(img_w * 0.42), 'width': int(img_w * 0.16), 'height': int(img_h * 0.12)}
+        indicator_roi = self.control_roi(image, "arrow")
         crop_indicator = image[indicator_roi['top']:indicator_roi['top']+indicator_roi['height'], indicator_roi['left']:indicator_roi['left']+indicator_roi['width']]
 
         # 槓提示的半透明底條可能遮暗箭頭；仍須符合原有的顏色、位置和形狀。
         is_my_turn = self._has_turn_arrow(crop_indicator, min_value=50 if kong_prompt else 155)
 
-        bottom_roi = {'top': int(img_h * 0.85), 'left': int(img_w * 0.02), 'width': int(img_w * 0.96), 'height': int(img_h * 0.15)}
+        bottom_roi = self.control_roi(image, "settlement")
         btn_keys = [k for k in self.templates.keys() if 'ready' in k or 'leave' in k]
         settlement_btns = match_templates_in_crop(image, bottom_roi, self.small_templates_gray, self.templates, btn_keys, self.default_threshold, current_scale)
 
         return is_my_turn, len(settlement_btns) > 0
 
+    def prepare_controls(self, image):
+        """依輸入尺寸準備模板，回傳本幀比例。"""
+        current_scale = calculate_dynamic_scale(image.shape[0], self.base_scale, self.base_height)
+        self._update_template_cache(current_scale)
+        return current_scale
+
+    def detect_control_animation(self, image, current_scale):
+        """以完整偵測相同的模板和門檻辨識動畫。"""
+        anim_keys = [k for k in self.templates if k.startswith('anim_')]
+        return self.detect_animation(image, anim_keys, threshold=0.70, current_scale=current_scale)
+
+    def detect_control_buttons(self, image, current_scale):
+        """辨識操作按鈕，保留原本多尺度比對。"""
+        button_keys = [k for k in self.templates if k.startswith('btn_')]
+        return self._detect_buttons(image, self.control_roi(image, "buttons"), button_keys, current_scale)
+
     def detect_controls(self, image):
         """辨識回合、動畫、結算及按鈕，供重拍確認沿用同一組模板。"""
-        img_h, img_w = image.shape[:2]
-        current_scale = calculate_dynamic_scale(img_h, self.base_scale, self.base_height)
-        self._update_template_cache(current_scale)
-        buttons_roi = {'top': int(img_h * 0.45), 'left': int(img_w * 0.40),
-                       'width': int(img_w * 0.55), 'height': int(img_h * 0.45)}
-        anim_keys = [k for k in self.templates if k.startswith('anim_')]
-        button_keys = [k for k in self.templates if k.startswith('btn_')]
-        is_animating, active_animations = self.detect_animation(image, anim_keys, threshold=0.70, current_scale=current_scale)
-        buttons = self._detect_buttons(image, buttons_roi, button_keys, current_scale)
+        current_scale = self.prepare_controls(image)
+        is_animating, active_animations = self.detect_control_animation(image, current_scale)
+        buttons = self.detect_control_buttons(image, current_scale)
         kong_prompt = any(b["name"] == "btn_gang" and b["confidence"] >= 0.85
                           and not b.get("low_confidence") for b in buttons)
         is_my_turn, in_settlement = self.detect_turn_and_settlement(
