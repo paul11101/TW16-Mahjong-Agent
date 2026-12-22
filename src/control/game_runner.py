@@ -160,6 +160,7 @@ class GameRunner:
         decision_ms_fn: Callable[[], float | None] | None = None,
         game_over_probe: Callable[[], bool] | None = None,
         observe_failure_probe: Callable[[], bool] | None = None,
+        discard_end_probe: Callable[[float], bool] | None = None,
         click_spans: list[tuple[float, float]] | None = None,
     ) -> None:
         if max_step_attempts < 1 or max_steps < 1 or max_observe_failures < 1:
@@ -186,6 +187,7 @@ class GameRunner:
         self.decision_ms_fn = decision_ms_fn
         self.game_over_probe = game_over_probe
         self.observe_failure_probe = observe_failure_probe
+        self.discard_end_probe = discard_end_probe
         self.click_spans = click_spans
 
         self.records: list[StepRecord] = []
@@ -250,13 +252,22 @@ class GameRunner:
             self._log("observe_error", error=f"{type(exc).__name__}: {exc}")
             return None
 
-    def _game_over_after_unverified_action(self, record: StepRecord) -> bool:
+    def _game_over_after_unverified_action(self, record: StepRecord, deadline=None) -> bool:
         """只有點擊已送出、驗證逾時或未穩定時，才額外確認畫面是否已終局。"""
-        if (self.game_over_probe is None or not record.ui_action_executed or not self.controller.is_running
+        if (not record.ui_action_executed or not self.controller.observation_current
                 or record.error not in (ERR_ACTION_TIMEOUT, ERR_ACTION_NOT_STABLE, ERR_DISCARD_UNCONFIRMED)):
             return False
         try:
-            return self.game_over_probe()
+            if deadline is not None and self.discard_end_probe is not None:
+                # 張數驟降後僅用原核對期限的餘額看結算。不可降回單幀判定。
+                remaining = min(5., deadline - self._clock())
+                if remaining <= 0:
+                    return False
+                generation = self.controller.pause_count
+                confirmed = self.discard_end_probe(remaining)
+                return (confirmed and self.controller.observation_current
+                        and self.controller.pause_count == generation and self._clock() < deadline)
+            return self.game_over_probe is not None and self.game_over_probe()
         except Exception as exc:  # noqa: BLE001  讀不到新畫面時延續既有暫停流程。
             self._log("game_over_probe_error", error=f"{type(exc).__name__}: {exc}")
             return False
@@ -427,7 +438,21 @@ class GameRunner:
                 previous_row = pending.previous_row
                 vision.discard_window = pending
             try:
-                snap = self._safe_observe()
+                snap = None
+                # 只在張數驟降補拍時加看一幀中央橫幅，不增加正常出牌擷取次數。
+                draw_check = getattr(vision, "draw_check", None)
+                if recovery and draw_check:
+                    try:
+                        extra = self.controller.capture()
+                        if (extra is not None and not pending.check.guard() and draw_check(extra)
+                                and self._clock() < deadline):
+                            snap = Snapshot(PHASE_OVER, detail={"round_draw": True},
+                                            data={"active_animations": ["anim_round_draw"]})
+                    except Exception as exc:
+                        self._log("draw_probe_error", error=f"{type(exc).__name__}: {exc}")
+                if snap is None and (not recovery or not draw_check or (
+                        not pending.check.guard() and self._clock() < deadline)):
+                    snap = self._safe_observe()
             finally:
                 if reuse:
                     vision.discard_window = None
@@ -507,7 +532,16 @@ class GameRunner:
                          turn_ms=record.turn_ms + (time.perf_counter() - start) * 1000)
         # 只有同一觀察代次才准重用，後續正常的重拍與點擊守衛照舊。
         ready = None if error else (snap, pending.check.guard, ready_at)
-        return record, result, ready, terminal
+        # 只有五幀都無可用快照且兩次補拍仍缺牌，才可能是攤牌過場。
+        # 結算只決定是否收尾，不能改寫已發布的失敗回執。
+        end_deadline = None
+        if (recovery and failures == 5 and error == ERR_DISCARD_UNCONFIRMED
+                and pending.suspect is None and all(
+                    f.get("reason") in ("invalid", "unstable")
+                    and 0 <= f.get("count", -1) < len(pending.check.before) - 1
+                    for f in pending.frame_checks[-2:])):
+            end_deadline = deadline
+        return record, result, ready, terminal, end_deadline
 
     # ------------------------------------------------------------ 主流程
 
@@ -611,13 +645,14 @@ class GameRunner:
                 break
 
             terminal = False
+            end_deadline = None
             if self.click_spans is not None:
                 self.click_spans.clear()
             record, result, raised = self._act(snap, len(self.records), attempt)
             if getattr(result, "pending", None) is not None:
                 self._acted = _Acted(fp, self._clock(), expect_change=True)
                 ready_ms = (result.pending.action_started - ready_at) * 1000
-                record, result, ready, terminal = self._settle_discard(record, result)
+                record, result, ready, terminal, end_deadline = self._settle_discard(record, result)
                 record.detail["ready_to_action_ms"] = round(ready_ms, 2)
             if self.click_spans and record.ui_action_executed:
                 # 從可用快照起算，包含策略與重拍。多次點擊間的等待歸在操作段。
@@ -664,7 +699,7 @@ class GameRunner:
                 or self.controller.is_paused
             )
             if must_pause:
-                if terminal or self._game_over_after_unverified_action(record):
+                if terminal or self._game_over_after_unverified_action(record, end_deadline):
                     self._log("game_over_after_unverified_action", step=record.index, phase=record.phase,
                               action_id=record.action_id, error=record.error)
                     finished = True

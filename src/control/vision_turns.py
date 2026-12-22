@@ -652,28 +652,65 @@ def make_vision_turns(
                 previous = confirmed_prompt
             if previous is None or not pass_current():
                 return False
-            current_frame = controller.capture()
-            if current_frame is None or current_frame.shape != frame.shape or not pass_current():
-                return False
-            observation = vision.read_pass_prompt(current_frame)
-            current = pass_prompt_signature(*observation, strict=unstable) if observation else None
-            if current is None or not pass_current():
-                return False
             (old_tile, old_player), old_actions = previous
-            (new_tile, new_player), new_actions = current
-            # 像素仍在變動時，只有換人且換牌才足以確認舊提示已結束。
-            if unstable and (old_tile == new_tile or old_player == new_player):
-                return False
-            if (old_tile, old_player) == (new_tile, new_player):
-                return False
-
-            # 預設的觀察指紋用按鈕區分反應；自動副露時也有棄牌與座位。
             observed_actions = set(snap.detail.get("buttons") or old_actions)
             observed_target = snap.detail.get("reaction_target")
-            target_changed = observed_target is not None and (
-                observed_target["tile"], observed_target["player_id"]
-            ) != (new_tile, new_player)
-            if not target_changed and (new_actions == old_actions or new_actions == observed_actions):
+            # 逾時已有 grace。只有按過後 ROI 仍在變動才多給一次新幀，絕不重點。
+            for poll in range(1, 3 if unstable else 2):
+                if not pass_current():
+                    return False
+                current_frame = controller.capture()
+                if current_frame is None or current_frame.shape != frame.shape or not pass_current():
+                    return False
+                observation = vision.read_pass_prompt(current_frame)
+                if not pass_current():
+                    return False
+                current = pass_prompt_signature(*observation, strict=unstable) if observation else None
+                reason = getattr(vision, "pass_read_reason", None) or "unidentified"
+                new_tile = new_player = None
+                new_actions = set()
+                if current is not None:
+                    (new_tile, new_player), new_actions = current
+                    target_changed = observed_target is not None and (
+                        observed_target["tile"], observed_target["player_id"]
+                    ) != (new_tile, new_player)
+                    if (old_tile, old_player) == (new_tile, new_player):
+                        reason = "same_prompt"
+                    elif unstable and (old_tile == new_tile or old_player == new_player):
+                        reason = "ambiguous_target"
+                    elif not target_changed and (new_actions == old_actions or new_actions == observed_actions):
+                        reason = "indistinguishable"
+                    else:
+                        reason = "advanced"
+                elif observation:
+                    state = observation[0]
+                    if state.get("in_settlement") or state.get("is_my_turn"):
+                        reason = "not_reaction"
+                    else:
+                        reason = "weak_prompt"
+                if unstable:
+                    image = None
+                    if debug_dir and queue_image is not None:
+                        # 使用既有背景佇列保存實際補驗證幀，不再抓圖或畫框。
+                        path = Path(debug_dir) / f"{game_id}_pass_{decision_id}_poll_{poll}.png"
+                        try:
+                            queue_image(path, current_frame.copy())
+                            image = path.name
+                        except Exception as exc:
+                            log_info(logger, ids.next, game_id, "debug_image_failed",
+                                     image=path.name, error=str(exc))
+                    log_info(logger, ids.next, game_id, "vision_pass_poll", decision_id=decision_id,
+                             poll=poll, reason=reason, image=image, previous_tile=old_tile,
+                             previous_player=old_player, tile=new_tile, player=new_player,
+                             buttons=sorted(new_actions))
+                if not pass_current():
+                    return False
+                if reason == "advanced":
+                    break
+                if reason not in ("same_prompt", "animation", "target_unknown", "no_meld_button",
+                                  "weak_prompt", "unidentified"):
+                    return False
+            else:
                 return False
 
             log_info(logger, ids.next, game_id, "vision_pass_prompt_advanced",

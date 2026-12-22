@@ -34,6 +34,7 @@ from src.common.logger import AppLogger
 from src.control.errors import ERR_ACTION_TIMEOUT
 from src.control.event_log import log_info
 from src.control.game_profile import ITAIWANMJ16, DesktopWinds, add_desktop_wind_args
+from src.control.draw_banner import DrawBanner
 from src.control.game_runner import GameRunner, PHASE_REACTION
 from src.control.util import p95
 from src.control.hotkeys import DEFAULT_BINDINGS, HotkeyWatcher
@@ -125,6 +126,17 @@ def _save_image(path, image):
     path.write_bytes(encoded.tobytes())
 
 
+def _end_signals(detector, image):
+    """只需動畫及結算訊號。槓提示只影響回合箭頭門檻，這裡不使用箭頭結果。"""
+    if not all(callable(getattr(detector, name, None)) for name in (
+            "prepare_controls", "detect_control_animation", "detect_turn_and_settlement")):
+        return detector.detect_controls(image)
+    scale = detector.prepare_controls(image)
+    _, animations = detector.detect_control_animation(image, scale)
+    _, settlement = detector.detect_turn_and_settlement(image, current_scale=scale, kong_prompt=False)
+    return dict(active_animations=animations, in_settlement=settlement)
+
+
 def wait_for_settlement(controller, vision, current, shape, report, *, timeout=5.0,
                         clock=time.monotonic, sleep=time.sleep):
     """只讀新畫面的控制區。胡牌和自摸動畫只作線索，須看到結算或流局。"""
@@ -147,8 +159,14 @@ def wait_for_settlement(controller, vision, current, shape, report, *, timeout=5
         if not controller.observation_current or not current():
             reason = "interrupted"
             break
+        draw_check = getattr(vision, "draw_check", None)
+        if draw_check and draw_check(frame):
+            if controller.observation_current and current() and clock() < deadline:
+                report("settlement_wait_end", reason="round_draw", polls=polls + 1)
+                return frame
+            break
         image, _ = normalize_frame(frame, vision.base_height)
-        state = controls(image)
+        state = _end_signals(vision.detector, image)
         polls += 1
         if not controller.observation_current or not current():
             reason = "interrupted"
@@ -165,7 +183,9 @@ def wait_for_settlement(controller, vision, current, shape, report, *, timeout=5
         if draw or streak >= 2:
             report("settlement_wait_end", reason="round_draw" if draw else "settlement", polls=polls)
             return frame
-        sleep(max(0., min(.25, deadline - clock())))
+        # 首次看到結算後加快複核，仍需另一張獨立的前景截圖。
+        interval = .05 if streak else .25
+        sleep(max(0., min(interval, deadline - clock())))
     report("settlement_wait_end", reason=reason, polls=polls)
     return None
 
@@ -178,9 +198,13 @@ def discard_cache_summary(records):
     hits = Counter(f.get("controls") for f in checks if f.get("row") == "hit")
     regions = Counter(name for f in checks for name in f.get("changed_regions", ()))
     reasons = Counter(f.get("row", "no_snapshot") for f in checks if f.get("row") != "hit")
+    arrows = [f for f in checks if "arrow_only" in f]
+    arrow_only = sum(f["arrow_only"] for f in arrows)
+    blue = sum(f["arrow_only"] and f.get("blue_arrow", False) for f in arrows)
     return (f"出牌重拍 {len(checks)} 幀，手牌沿用 {sum(hits.values())}，"
             f"控制區全數沿用 {hits['full_hit']}、部分沿用 {hits['partial_hit']}，"
-            f"區域變動 {dict(regions)}，手牌未沿用原因 {dict(reasons)}")
+            f"區域變動 {dict(regions)}，僅箭頭區變動 {arrow_only}/{len(arrows)}（見藍箭頭 {blue}），"
+            f"手牌未沿用原因 {dict(reasons)}")
 
 
 def main() -> int:
@@ -201,7 +225,10 @@ def main() -> int:
             print(f"❌ {exc}")
             return 1
         print(f"模型 {policy.strategy_version} 已載入。", flush=True)
+        if getattr(policy, "startup_ms", None):
+            print(f"模型載入分段(ms) {policy.startup_ms}", flush=True)
 
+    model_startup = getattr(policy, "startup_ms", None)
     if args.record_round:
         print(f"收集真人桌 {args.table_id.strip()}。請從發牌前啟動，結算後回到終端機輸入本局淨分。")
     session_start = time.perf_counter()
@@ -250,7 +277,7 @@ def main() -> int:
             vision.detector.template_executor = executor
         ids = EventIds()
         log_info(logger, ids.next, game_id, "vision_settings", template_workers=args.template_workers,
-                 startup_ms=startup,
+                 startup_ms=startup, model_startup_ms=model_startup,
                  hand_reuse=args.hand_reuse, fast_meld=args.fast_meld, hand_shadow=args.hand_shadow)
         with controller_session(args, game_id, session, logger=logger, mouse=mouse) as (
             controller, verifier, retry,
@@ -272,7 +299,9 @@ def main() -> int:
                 if not session.locator.is_foreground():
                     return False
                 frame = controller.capture()
-                return frame is not None and vision.is_round_over_frame(frame)
+                if frame is None:
+                    return False
+                return bool((vision.draw_check and vision.draw_check(frame)) or vision.is_round_over_frame(frame))
 
             def discard_frame_unchanged(frame):
                 """比對整排手牌，再以新截圖確認回合、按鈕和視窗座標。"""
@@ -348,6 +377,22 @@ def main() -> int:
                 """避免把其他視窗當作結算證據。"""
                 return session.locator.is_foreground() and discard_region_current()
 
+            template = getattr(vision.detector, "templates", {}).get("anim_round_draw")
+            if template is not None:
+                banner = DrawBanner(template, vision.base_height)
+
+                def check_draw(frame):
+                    """只採用本次觀察、同尺寸、同一前景視窗的流局動畫。"""
+                    if frame.shape[:2] != (session.height, session.width):
+                        return False
+                    match = banner.match(frame)
+                    if not match or not controller.observation_current or not current():
+                        return False
+                    log_info(logger, ids.next, game_id, "round_draw_detected", **match)
+                    return True
+
+                vision.draw_check = check_draw
+
             def observe():
                 """只暫存連續失敗的原始影像，正常觀察不額外擷取或寫檔。"""
                 if vision.discard_window is not None:
@@ -375,15 +420,16 @@ def main() -> int:
                                              animations=state.get("active_animations") or [])))
                 return None
 
-            def probe_failures():
+            def probe_failures(discard_budget=None):
                 """在三次失敗後保留診斷，讀取控制區直到明確終局或交回原暫停流程。"""
                 nonlocal incident
                 incident += 1
-                prefix = Path(args.log_dir) / f"{game_id}_observe_{incident}"
+                source = "discard_end" if discard_budget is not None else "observe"
+                prefix = Path(args.log_dir) / f"{game_id}_{source}_{incident}"
 
                 def report(kind, **fields):
                     """同一次失敗的圖片、辨識原因和終局結果共用編號。"""
-                    log_info(logger, ids.next, game_id, kind, incident=incident, **fields)
+                    log_info(logger, ids.next, game_id, kind, incident=incident, probe=source, **fields)
 
                 def save(label, frame):
                     """證據寫入失敗不應改變終局判定。"""
@@ -400,6 +446,13 @@ def main() -> int:
 
                 final = None
                 try:
+                    if discard_budget is not None:
+                        # 出牌核對不會寫入一般觀察失敗佇列，僅用新截圖確認流局或連續結算。
+                        report("discard_end_wait", budget_ms=round(discard_budget * 1000))
+                        final = wait_for_settlement(controller, vision, current,
+                                                    (session.height, session.width), report,
+                                                    timeout=discard_budget)
+                        return final is not None
                     if not failures or failures[-1][0] is None:
                         report("settlement_wait_end", reason="no_fresh_frame")
                         return False
@@ -482,6 +535,7 @@ def main() -> int:
                 controller, game_id=game_id, click_spans=raw_mouse.click_spans,
                 observe_fn=observe, turn_fns=turns,
                 observe_failure_probe=probe_failures,
+                discard_end_probe=probe_failures,
                 logger=logger, next_event_id=ids.next, record_path=record_path,
                 poll_interval=args.poll, advance_timeout=args.advance_timeout,
                 idle_timeout=args.idle_timeout or None, pause_timeout=args.pause_timeout,
