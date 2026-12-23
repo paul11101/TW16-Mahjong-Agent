@@ -248,7 +248,8 @@ class MahjongDetector:
         """辨識回合、動畫、結算及按鈕，供重拍確認沿用同一組模板。"""
         current_scale = self.prepare_controls(image)
         is_animating, active_animations = self.detect_control_animation(image, current_scale)
-        buttons = self.detect_control_buttons(image, current_scale)
+        btn_scale = self.base_scale * (self.base_height / image.shape[0])
+        buttons = self.detect_control_buttons(image, btn_scale)
         kong_prompt = any(b["name"] == "btn_gang" and b["confidence"] >= 0.85
                           and not b.get("low_confidence") for b in buttons)
         is_my_turn, in_settlement = self.detect_turn_and_settlement(
@@ -259,7 +260,7 @@ class MahjongDetector:
             'active_animations': active_animations,
             'is_my_turn': is_my_turn,
             'in_settlement': in_settlement,
-            'action_buttons': self._detect_buttons(image, buttons_roi, button_keys, self.base_scale * (self.base_height / img_h)),
+            'action_buttons': buttons,
         }
 
     def detect_full_state(self, image, scan_secondary_rois=False):
