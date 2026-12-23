@@ -29,10 +29,12 @@ class MahjongDetector:
         return self.clahe.apply(gray)
 
     def _update_template_cache(self, current_scale):
-        """當解析度比例不變時，100% 重用記憶體快取，並預先建立按鈕多尺度快取。"""
         if self.cached_scale != current_scale:
             self.small_templates_gray = {
-                name: self._small_gray(template, current_scale)
+                name: self._small_gray(
+                    template,
+                    self.base_scale if name.startswith("btn_") else current_scale
+                )
                 for name, template in self.templates.items()
             }
             self.enlarged_btn_templates = {}
@@ -42,7 +44,7 @@ class MahjongDetector:
                 if tpl is not None:
                     large = cv2.resize(tpl, (0, 0), fx=mult, fy=mult, interpolation=cv2.INTER_LINEAR)
                     self.enlarged_btn_templates[name] = large
-                    self.enlarged_btn_gray[name] = self._small_gray(large, current_scale)
+                    self.enlarged_btn_gray[name] = self._small_gray(large, self.base_scale)
             self.cached_scale = current_scale
 
     def _match_buttons_direct(self, small_crop_gray, roi, tpl_gray_dict, tpl_orig_dict, keys, threshold, current_scale):
@@ -140,7 +142,7 @@ class MahjongDetector:
             'active_animations': active_animations,
             'is_my_turn': is_my_turn,
             'in_settlement': in_settlement,
-            'action_buttons': self._detect_buttons(image, buttons_roi, button_keys, current_scale),
+            'action_buttons': self._detect_buttons(image, buttons_roi, button_keys, self.base_scale * (self.base_height / img_h)),
         }
 
     def detect_full_state(self, image, scan_secondary_rois=False):
