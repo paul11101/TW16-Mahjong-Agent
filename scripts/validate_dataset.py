@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -12,8 +13,8 @@ import uuid
 from collections import Counter
 from dataclasses import dataclass, fields, replace
 from math import ceil
-from pathlib import Path
-from typing import Any, Iterable, Sequence
+from pathlib import Path, PureWindowsPath
+from typing import Any, Iterable, Mapping, Sequence
 from zipfile import ZIP_DEFLATED, ZipFile
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -1616,6 +1617,377 @@ def write_handoff_report(
     return output_path
 
 
+def _read_json_object(path: Path, label: str) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError(f"cannot read {label} {path}: {error}") from error
+    if not isinstance(value, dict):
+        raise ValueError(f"{label} must contain a JSON object")
+    return value
+
+
+def _load_reserved_split_seeds(path: Path) -> dict[str, tuple[int, ...]]:
+    data = _read_json_object(path, "reserved seed config")
+    splits = {}
+    for name in ("val", "test"):
+        seeds = data.get(f"{name}_seeds")
+        if not isinstance(seeds, list) or not seeds or any(
+            not _integer(seed, minimum=0) for seed in seeds
+        ):
+            raise ValueError(
+                f"reserved seed config must contain a non-empty {name}_seeds list"
+            )
+        splits[name] = tuple(seeds)
+    all_seeds = (*splits["val"], *splits["test"])
+    if len(set(all_seeds)) != len(all_seeds):
+        raise ValueError("reserved validation and test seeds must not overlap")
+    return splits
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _manifest_path(root: Path, value: object, label: str) -> Path:
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"invalid {label} path: {value!r}")
+    relative = PureWindowsPath(value)
+    if relative.is_absolute() or relative.drive or any(
+        part in (".", "..") for part in relative.parts
+    ):
+        raise ValueError(f"invalid {label} path: {value!r}")
+    path = root.joinpath(*relative.parts).resolve()
+    if not path.is_relative_to(root):
+        raise ValueError(f"{label} path escapes dataset directory: {value}")
+    return path
+
+
+def build_w13_shard_lists(
+    manifest_path: str | Path,
+    completion_path: str | Path,
+    reserved_seed_config: str | Path,
+    *,
+    teacher_version: str = DEFAULT_TEACHER_VERSION,
+    extra_reserved_seeds: Iterable[int] = (),
+    handoff_path: str | Path | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    manifest_path = Path(manifest_path).resolve()
+    completion_path = Path(completion_path).resolve()
+    reserved_seed_config = Path(reserved_seed_config).resolve()
+    manifest = _read_json_object(manifest_path, "generation manifest")
+    completion = _read_json_object(completion_path, "completion marker")
+    reserved_splits = _load_reserved_split_seeds(reserved_seed_config)
+    extra_reserved = tuple(extra_reserved_seeds)
+    if any(not _integer(seed, minimum=0) for seed in extra_reserved):
+        raise ValueError("extra reserved seeds must be non-negative integers")
+    reserved = set((*reserved_splits["val"], *reserved_splits["test"], *extra_reserved))
+
+    if completion.get("delivery_ready") is not True:
+        raise ValueError("completion marker does not mark the dataset delivery-ready")
+    if completion.get("validation_errors") != 0:
+        raise ValueError("completion marker reports validation errors")
+    if completion.get("reserved_seed_overlaps") != []:
+        raise ValueError("completion marker reports reserved-seed overlaps")
+    manifest_teacher = manifest.get("teacher")
+    completion_teacher = completion.get("teacher")
+    if not isinstance(manifest_teacher, dict) or manifest_teacher.get("version") != teacher_version:
+        raise ValueError("generation manifest teacher version does not match")
+    if not isinstance(completion_teacher, dict) or completion_teacher.get("version") != teacher_version:
+        raise ValueError("completion marker teacher version does not match")
+
+    manifest_rows = manifest.get("shards")
+    completed_rows = completion.get("shards")
+    if not isinstance(manifest_rows, list) or not manifest_rows:
+        raise ValueError("generation manifest has no shard list")
+    if not isinstance(completed_rows, list):
+        raise ValueError("completion marker has no shard list")
+    if completion.get("sha256_verified_shards") != len(completed_rows):
+        raise ValueError("completion marker verified-shard count does not match")
+
+    rows_by_name: dict[str, dict[str, Any]] = {}
+    paths_by_name: dict[str, Path] = {}
+    metadata_paths: dict[str, Path] = {}
+    resolved_paths: set[Path] = set()
+    for row in manifest_rows:
+        if not isinstance(row, dict):
+            raise ValueError("generation manifest contains an invalid shard entry")
+        name = row.get("file")
+        path = _manifest_path(manifest_path.parent, name, "shard")
+        metadata_path = _manifest_path(
+            manifest_path.parent, row.get("metadata_file"), "metadata"
+        )
+        if not isinstance(name, str):
+            raise ValueError("invalid shard filename")
+        if name in rows_by_name:
+            raise ValueError(f"duplicate shard filename in manifest: {name}")
+        if path in resolved_paths:
+            raise ValueError(f"duplicate resolved shard path in manifest: {name}")
+        if any(not _integer(row.get(key), minimum=1) for key in ("complete_games", "effective_decisions")):
+            raise ValueError(f"invalid shard counts in manifest: {name}")
+        rows_by_name[name] = row
+        paths_by_name[name] = path
+        metadata_paths[name] = metadata_path
+        resolved_paths.add(path)
+
+    completed_by_name: dict[str, dict[str, Any]] = {}
+    for done in completed_rows:
+        if not isinstance(done, dict) or not isinstance(done.get("file"), str):
+            raise ValueError("completion marker contains an invalid shard entry")
+        name = done["file"]
+        if name in completed_by_name or name not in rows_by_name:
+            raise ValueError(f"completion marker contains duplicate or unknown shard: {name}")
+        if any(done.get(key) != rows_by_name[name].get(key)
+               for key in ("sha256", "complete_games", "effective_decisions")):
+            raise ValueError(f"generation and completion entries disagree for {name}")
+        completed_by_name[name] = done
+    if (
+        sum(row["complete_games"] for row in completed_by_name.values())
+        != completion.get("complete_games")
+        or sum(row["effective_decisions"] for row in completed_by_name.values())
+        != completion.get("effective_decisions")
+    ):
+        raise ValueError("completion marker totals do not reconcile with its shards")
+
+    manifest_games = manifest.get("complete_games")
+    manifest_decisions = manifest.get("effective_decisions")
+    if (
+        sum(row["complete_games"] for row in rows_by_name.values())
+        != manifest_games
+        or sum(row["effective_decisions"] for row in rows_by_name.values())
+        != manifest_decisions
+    ):
+        raise ValueError("manifest totals do not reconcile with shard counts")
+
+    if handoff_path is None:
+        candidate = manifest_path.parent / "handoff.json"
+        handoff_path = candidate if candidate.is_file() else None
+    handoff = None
+    handoff_isolated: dict[str, list[str]] = {}
+    if handoff_path is not None:
+        handoff_path = Path(handoff_path).resolve()
+        handoff = _read_json_object(handoff_path, "handoff report")
+        if handoff.get("teacher_version") != teacher_version:
+            raise ValueError("handoff teacher version does not match")
+        normal = handoff.get("readable_normal_files")
+        isolated = handoff.get("isolated_bad_files")
+        if not isinstance(normal, list) or not isinstance(isolated, list):
+            raise ValueError("handoff shard lists are missing or invalid")
+        if (handoff.get("readable_file_count") != len(normal)
+                or handoff.get("isolated_file_count") != len(isolated)):
+            raise ValueError("handoff shard counts do not match")
+        names_by_path = {path: name for name, path in paths_by_name.items()}
+        seen: set[str] = set()
+        for item, is_isolated in (
+            *((item, False) for item in normal),
+            *((item, True) for item in isolated),
+        ):
+            if not isinstance(item, dict) or not isinstance(item.get("path"), str):
+                raise ValueError("handoff contains an invalid shard entry")
+            name = names_by_path.get(Path(item["path"]).resolve())
+            if name is None or name in seen:
+                raise ValueError(f"handoff contains an unknown or duplicate shard: {item['path']}")
+            seen.add(name)
+            if is_isolated:
+                reasons = item.get("reasons")
+                if not isinstance(reasons, list) or not reasons or not all(
+                    isinstance(reason, str) and reason for reason in reasons
+                ):
+                    raise ValueError(f"handoff isolated shard has no reasons: {name}")
+                handoff_isolated[name] = reasons
+            elif (item.get("games") != rows_by_name[name]["complete_games"]
+                  or item.get("effective_decisions") != rows_by_name[name]["effective_decisions"]):
+                raise ValueError(f"handoff shard counts disagree with manifest: {name}")
+        if seen != set(rows_by_name):
+            raise ValueError("handoff does not cover every manifest shard")
+        if (
+            sum(row["complete_games"] for name, row in rows_by_name.items()
+                if name not in handoff_isolated) != handoff.get("complete_games")
+            or sum(row["effective_decisions"] for name, row in rows_by_name.items()
+                   if name not in handoff_isolated) != handoff.get("effective_decisions")
+        ):
+            raise ValueError("handoff totals do not reconcile with its readable shards")
+    elif set(completed_by_name) != set(rows_by_name):
+        raise ValueError("completion marker does not cover all shards and handoff is missing")
+
+    available_shards: list[dict[str, Any]] = []
+    quarantined_shards: list[dict[str, Any]] = []
+    shard_reports: dict[str, ValidationReport] = {}
+    shard_paths: dict[str, Path] = {}
+
+    for name, row in rows_by_name.items():
+        reasons = [f"handoff quarantine: {reason}" for reason in handoff_isolated.get(name, [])]
+        shard_path = paths_by_name[name]
+        shard_paths[name] = shard_path
+        try:
+            metadata = _read_json_object(metadata_paths[name], "shard metadata")
+            if (
+                metadata.get("file") != name
+                or metadata.get("sha256") != row.get("sha256")
+                or metadata.get("complete_games") != row.get("complete_games")
+                or metadata.get("effective_decisions") != row.get("effective_decisions")
+            ):
+                reasons.append("shard metadata disagrees with generation manifest")
+        except ValueError as error:
+            reasons.append(str(error))
+
+        try:
+            if _sha256_file(shard_path) != row.get("sha256"):
+                reasons.append("SHA-256 does not match generation manifest")
+            report = _validate_dataset_file(shard_path)
+            shard_reports[name] = report
+            if report.error_count:
+                first_issue = report.issues[0].message if report.issues else "validation error"
+                reasons.append(f"dataset validation failed: {first_issue}")
+            if set(report.complete_game_teacher_versions) != {teacher_version}:
+                reasons.append("shard teacher version does not match")
+            if (
+                report.complete_games != row.get("complete_games")
+                or report.effective_decisions != row.get("effective_decisions")
+            ):
+                reasons.append("validated counts disagree with generation manifest")
+            seed_counts = Counter(seed for _, seed in report.observed_game_seeds)
+            duplicate_seeds = sorted(
+                seed for seed, count in seed_counts.items() if count > 1
+            )
+            if duplicate_seeds:
+                reasons.append(f"duplicate base_seed values within shard: {duplicate_seeds}")
+            overlap = reserved.intersection(report.observed_seeds)
+            if overlap:
+                reasons.append(f"reserved validation/test seeds overlap: {sorted(overlap)}")
+        except (OSError, ValueError) as error:
+            reasons.append(f"cannot validate shard: {error}")
+
+        if reasons:
+            quarantined_shards.append({
+                "file": name,
+                "path": str(shard_path),
+                "sha256": row.get("sha256"),
+                "complete_games": row.get("complete_games"),
+                "effective_decisions": row.get("effective_decisions"),
+                "reasons": sorted(set(reasons)),
+            })
+
+    eligible = set(shard_reports) - {row["file"] for row in quarantined_shards}
+    game_owners: dict[str, set[str]] = {}
+    seed_owners: dict[int, set[str]] = {}
+    for name in eligible:
+        report = shard_reports[name]
+        for game_id in report.observed_game_ids:
+            game_owners.setdefault(game_id, set()).add(name)
+        for seed in report.observed_seeds:
+            seed_owners.setdefault(seed, set()).add(name)
+
+    cross_shard_reasons: dict[str, set[str]] = {}
+    for game_id, owners in game_owners.items():
+        if len(owners) > 1:
+            for name in owners:
+                cross_shard_reasons.setdefault(name, set()).add(
+                    f"game_id duplicated across shards: {game_id}"
+                )
+    for seed, owners in seed_owners.items():
+        if len(owners) > 1:
+            for name in owners:
+                cross_shard_reasons.setdefault(name, set()).add(
+                    f"base_seed duplicated across shards: {seed}"
+                )
+
+    existing_quarantine = {row["file"]: row for row in quarantined_shards}
+    for name, reasons in cross_shard_reasons.items():
+        if name in existing_quarantine:
+            existing_quarantine[name]["reasons"] = sorted(
+                set(existing_quarantine[name]["reasons"]) | reasons
+            )
+        else:
+            row = rows_by_name[name]
+            report = shard_reports[name]
+            isolated = {
+                "file": name,
+                "path": str(shard_paths[name]),
+                "sha256": row["sha256"],
+                "complete_games": report.complete_games,
+                "effective_decisions": report.effective_decisions,
+                "reasons": sorted(reasons),
+            }
+            quarantined_shards.append(isolated)
+            existing_quarantine[name] = isolated
+
+    quarantined_names = set(existing_quarantine)
+    for name in rows_by_name:
+        if name in quarantined_names:
+            continue
+        row = rows_by_name[name]
+        report = shard_reports[name]
+        available_shards.append({
+            "file": name,
+            "path": str(shard_paths[name]),
+            "sha256": row["sha256"],
+            "complete_games": report.complete_games,
+            "effective_decisions": report.effective_decisions,
+            "seeds": sorted(report.complete_game_seeds),
+        })
+
+    recalculated_decisions = sum(
+        row["effective_decisions"] for row in available_shards
+    )
+    recalculated_games = sum(row["complete_games"] for row in available_shards)
+    if recalculated_decisions != sum(
+        shard_reports[name].effective_decisions
+        for name in rows_by_name
+        if name not in quarantined_names
+    ):
+        raise RuntimeError("available-shard decision total failed reconciliation")
+    if recalculated_decisions + sum(
+        row["effective_decisions"] for row in quarantined_shards
+    ) != manifest_decisions:
+        raise RuntimeError("available and quarantined totals do not reconcile to source")
+
+    common = {
+        "schema_version": 1,
+        "source_manifest": str(manifest_path),
+        "completion_marker": str(completion_path),
+        "reserved_seed_config": str(reserved_seed_config),
+        "teacher_version": teacher_version,
+        "reserved_seeds": {
+            "val": list(reserved_splits["val"]),
+            "test": list(reserved_splits["test"]),
+            "extra": sorted(set(extra_reserved)),
+        },
+        "source_shard_count": len(rows_by_name),
+        "source_effective_decisions": manifest_decisions,
+        "handoff_report": str(handoff_path) if handoff_path is not None else None,
+        "handoff_reconciled": (
+            recalculated_decisions == handoff["effective_decisions"]
+            and recalculated_games == handoff["complete_games"]
+            and {row["file"] for row in available_shards}
+            == set(rows_by_name) - set(handoff_isolated)
+        ) if handoff is not None else None,
+    }
+    available = {
+        **common,
+        "split": "train",
+        "shard_count": len(available_shards),
+        "complete_games": recalculated_games,
+        "effective_decisions": recalculated_decisions,
+        "shards": available_shards,
+    }
+    quarantined = {
+        **common,
+        "split": "quarantine",
+        "shard_count": len(quarantined_shards),
+        "complete_games": sum(row["complete_games"] for row in quarantined_shards),
+        "effective_decisions": sum(
+            row["effective_decisions"] for row in quarantined_shards
+        ),
+        "shards": sorted(quarantined_shards, key=lambda row: row["file"]),
+    }
+    return available, quarantined
+
+
 def top_up_dataset(
     dataset_paths: Sequence[str | Path],
     output_dir: str | Path,
@@ -1698,7 +2070,43 @@ def main(argv: list[str] | None = None) -> int:
         action="version",
         version=f"%(prog)s DATA_GEN_VERSION {DATA_GEN_VERSION}",
     )
-    parser.add_argument("dataset", type=Path, nargs="+")
+    parser.add_argument("dataset", type=Path, nargs="*")
+    parser.add_argument(
+        "--w13-split",
+        action="store_true",
+        help="比對生成清單、完成標記及保留牌山，輸出可用／隔離分檔清單",
+    )
+    parser.add_argument(
+        "--generation-manifest",
+        type=Path,
+        default=PROJECT_ROOT / "data" / "raw_million_shards" / "manifest.json",
+    )
+    parser.add_argument(
+        "--completion-marker",
+        type=Path,
+        default=PROJECT_ROOT / "data" / "raw_million_shards" / "validation_summary.json",
+    )
+    parser.add_argument(
+        "--completion-handoff",
+        type=Path,
+        help="續產交接報表；未指定時自動使用 manifest 旁的 handoff.json",
+    )
+    parser.add_argument(
+        "--reserved-seed-config",
+        type=Path,
+        default=PROJECT_ROOT / "configs" / "w12_shards.json",
+        help="包含 val_seeds/test_seeds 的 JSON 設定",
+    )
+    parser.add_argument(
+        "--available-list",
+        type=Path,
+        default=PROJECT_ROOT / "reports" / "w13_available_shards.json",
+    )
+    parser.add_argument(
+        "--quarantine-list",
+        type=Path,
+        default=PROJECT_ROOT / "reports" / "w13_quarantined_shards.json",
+    )
     parser.add_argument("--max-errors", type=int, default=100)
     parser.add_argument("--target-decisions", type=int, default=1_000_000)
     parser.add_argument(
@@ -1775,6 +2183,65 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
+        if args.w13_split:
+            if args.available_list.resolve() == args.quarantine_list.resolve():
+                raise ValueError("available and quarantine lists must use different paths")
+            reserved_seeds = list(args.reserved_seeds)
+            if args.reserved_seeds_file is not None:
+                reserved_seeds.extend(_load_reserved_seeds(args.reserved_seeds_file))
+            available, quarantined = build_w13_shard_lists(
+                args.generation_manifest,
+                args.completion_marker,
+                args.reserved_seed_config,
+                teacher_version=args.teacher_version,
+                extra_reserved_seeds=reserved_seeds,
+                handoff_path=args.completion_handoff,
+            )
+            manifest = _read_json_object(args.generation_manifest, "generation manifest")
+            input_paths = (
+                args.generation_manifest,
+                args.completion_marker,
+                args.reserved_seed_config,
+                *((args.reserved_seeds_file,) if args.reserved_seeds_file else ()),
+                *((Path(available["handoff_report"]),) if available["handoff_report"] else ()),
+                *(Path(row["path"]) for row in available["shards"]),
+                *(Path(row["path"]) for row in quarantined["shards"]),
+                *(
+                    _manifest_path(args.generation_manifest.resolve().parent, row["metadata_file"], "metadata")
+                    for row in manifest["shards"]
+                ),
+            )
+            protected = {path.resolve() for path in input_paths}
+            if args.available_list.resolve() in protected or args.quarantine_list.resolve() in protected:
+                raise ValueError("output lists must not overwrite an input file")
+            available_path = write_handoff_report(
+                args.available_list, available, protected_paths=input_paths
+            )
+            quarantine_path = write_handoff_report(
+                args.quarantine_list, quarantined, protected_paths=input_paths
+            )
+            print(
+                f"可用分檔 {available['shard_count']:,} 個｜"
+                f"可用 {available['effective_decisions']:,} 筆"
+            )
+            print(
+                f"隔離分檔 {quarantined['shard_count']:,} 個｜"
+                f"隔離 {quarantined['effective_decisions']:,} 筆"
+            )
+            print(
+                "總有效筆數重算：可用分檔筆數總和 "
+                f"{sum(row['effective_decisions'] for row in available['shards']):,} "
+                f"= 清單有效筆數 {available['effective_decisions']:,} "
+                f"（一致：{sum(row['effective_decisions'] for row in available['shards']) == available['effective_decisions']}）"
+            )
+            print(f"可用清單：{available_path}")
+            print(f"隔離清單：{quarantine_path}")
+            if available["handoff_reconciled"] is False:
+                print("警告：重新驗證後的可用分檔與既有 handoff 不一致，請重新交接。")
+                return 1
+            return 0
+        if not args.dataset:
+            raise ValueError("at least one dataset path is required unless --w13-split is used")
         dataset_paths = _expand_dataset_paths(args.dataset)
         reserved_seeds = list(args.reserved_seeds)
         if args.reserved_seeds_file is not None:

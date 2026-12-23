@@ -121,7 +121,7 @@ def needs_recapture(state: dict[str, Any]) -> bool:
 
 
 def _is_round_over(state: dict[str, Any]) -> bool:
-    """流局提示會早於結算按鈕出現，兩種畫面都代表本局結束。"""
+    """流局橫幅本身即代表終局，無須再等結算按鈕。"""
     return bool(state.get("in_settlement") or "anim_round_draw" in (state.get("active_animations") or ()))
 
 
@@ -131,7 +131,7 @@ def _discard_turn_has_ended(state: dict[str, Any]) -> bool:
 
 
 def boxes_from_buttons(buttons: Sequence[dict[str, Any]], back: float = 1.0) -> list[ButtonBox]:
-    """保留明確停用狀態。槓鈕缺少可點證據時仍保留其位置，但不允許點擊。"""
+    """愛台灣只在可操作時顯示吃、碰、槓；若有 enabled 欄位則以明確狀態為準。"""
     out: list[ButtonBox] = []
     for item in buttons:
         action = button_action(item.get("name", ""))
@@ -141,7 +141,7 @@ def boxes_from_buttons(buttons: Sequence[dict[str, Any]], back: float = 1.0) -> 
             x, y, w, h = _scaled_bbox(item["bbox"], back)
         except (KeyError, TypeError, ValueError):
             continue
-        enabled = item.get("enabled", action != "kong") is True
+        enabled = item.get("enabled", True) is True
         out.append(ButtonBox(action, x, y, w, h, enabled=enabled))
     return out
 
@@ -211,6 +211,7 @@ class ConfirmedMeldFrame:
     state: dict[str, Any]
     back: float
     min_confidence: float
+    proof_guard: Callable[[], bool] | None = None
 
     def matches(self, frame: np.ndarray) -> bool:
         """確認手牌區、回合提示、操作按鈕和中央牌桌沒有變化。"""
@@ -230,6 +231,77 @@ class ConfirmedMeldFrame:
         )
 
 
+def _same_controls(previous, image, base_height):
+    """完整比對 MahjongDetector 控制區輸入，含動畫、按鈕、回合箭頭及結算。"""
+    old, _ = normalize_frame(previous, base_height)
+    h, w = image.shape[:2]
+    # 在正規化後比對，避免縮放插值從邊界帶入不同像素。箭頭包含在按鈕範圍內。
+    return (old.shape == image.shape and all(
+        np.array_equal(old[rows, cols], image[rows, cols])
+        for rows, cols in (
+            (slice(int(h * .30), int(h * .70) + 1), slice(int(w * .25), int(w * .75) + 1)),
+            (slice(int(h * .45), int(h * .90) + 1), slice(int(w * .40), int(w * .95) + 1)),
+            (slice(int(h * .85), None), slice(None)),
+        )
+    ))
+
+
+def _arrow_diagnostics(detector, old, image, changed, info):
+    """分開看箭頭框內外的變化，僅作診斷，絕不遮掉辨識輸入。"""
+    if "arrow" not in changed or old.shape != image.shape:
+        return
+    import cv2
+    arrow = detector.control_roi(image, "arrow")
+    ax, ay = arrow["left"], arrow["top"]
+    bx, by = ax + arrow["width"], ay + arrow["height"]
+    info["arrow_only"] = False
+    for name in changed:
+        if name == "arrow":
+            continue
+        r = detector.control_roi(image, name)
+        x, y = r["left"], r["top"]
+        right, bottom = x + r["width"], y + r["height"]
+        # 只讀各區扣除箭頭矩形後的四條帶，避免建立整張差異圖。
+        for x0, y0, x1, y1 in (
+            (x, y, right, min(ay, bottom)), (x, max(by, y), right, bottom),
+            (x, max(y, ay), min(ax, right), min(by, bottom)),
+            (max(bx, x), max(y, ay), right, min(by, bottom)),
+        ):
+            if x0 < x1 and y0 < y1 and cv2.norm(
+                    old[y0:y1, x0:x1], image[y0:y1, x0:x1], cv2.NORM_INF):
+                return
+    info["arrow_only"] = True
+    check = getattr(detector, "_has_turn_arrow", None)
+    if callable(check):
+        info["blue_arrow"] = any(check(frame[ay:by, ax:bx]) for frame in (old, image))
+
+
+def _changed_controls(detector, previous, image, base_height, info=None):
+    """在正規化後逐區逐像素比對，不能忽略單像素變化。"""
+    old, _ = normalize_frame(previous, base_height)
+    changed = []
+    for kind in ("animation", "buttons", "arrow", "settlement"):
+        roi = detector.control_roi(image, kind)
+        x, y = roi["left"], roi["top"]
+        area = (slice(y, y + roi["height"]), slice(x, x + roi["width"]))
+        if old.shape != image.shape or not np.array_equal(old[area], image[area]):
+            changed.append(kind)
+    if info is not None:
+        _arrow_diagnostics(detector, old, image, changed, info)
+    return changed
+
+
+def _frame_check(state, path, started):
+    """保留實際辨識結果，區分未穩定、無效手牌和重拍要求。"""
+    valid = state.get("validity") or {}
+    stable = (state.get("verification") or {}).get("is_stable")
+    reason = ("empty" if not state else "invalid" if valid.get("is_valid") is False
+              else "recap" if valid.get("need_recap") else "unstable" if stable is False
+              else "animation" if state.get("is_animating") else "observed")
+    return dict(path=path, reason=reason, stable=stable, validity=valid.get("reasons", []),
+                count=len(state.get("hand_cards") or ()), ms=round((time.perf_counter()-started)*1000, 2))
+
+
 class DetectorVision:
     """包住 MahjongDetector：每次呼叫都先正規化畫面，再把結果換回真實座標。"""
 
@@ -240,23 +312,61 @@ class DetectorVision:
         base_height: float | None = None,
         scan_buttons: bool = False,
         scan_reaction_target: bool = False,
+        scan_record_targets: bool = False,
         margin_as_low: bool = True,
     ) -> None:
         self.detector = detector
         self.base_height = float(base_height or getattr(detector, "base_height", DEFAULT_BASE_HEIGHT))
         self.scan_buttons = scan_buttons  # True 會一併掃河牌／副露／按鈕（detector 目前綁在一起，較慢）
         self.scan_reaction_target = scan_reaction_target
+        # 收集模式也要替只有胡、過的反應找出牌者，辨識不到就留空。
+        self.target_actions = ("chi", "pong", "kong", "win", "pass") if scan_record_targets else ("chi", "pong", "kong")
         self.margin_as_low = margin_as_low
         self.last_state: dict[str, Any] = {}
         self.last_back: float = 1.0
         self._reaction_templates: list[tuple[int, np.ndarray]] | None = None
         self._confirmed_meld_frame: ConfirmedMeldFrame | None = None
+        self.draw_check = None  # 僅真人桌啟用；流局後直接換局，不能等待結算按鈕。
+        self.hand_reuse = False
+        self.reuse_discard_controls = False  # 只供已知控制區配置的真人桌入口使用
+        self.discard_window = None
+        self.pass_read_reason = None
+        self.hand_shadow = None  # 由正式入口選擇性啟用；不改變辨識流程
+        self.shadow_buffer = None  # 只有待核對的單次觀察期間才保存輸入
 
     def detect(self, frame: np.ndarray, *, scan_melds: bool = False) -> dict[str, Any]:
         """平時只讀操作區，槓後才額外辨識副露區。"""
         image, back = normalize_frame(frame, self.base_height)
         state = self.detector.detect_full_state(image, scan_secondary_rois=self.scan_buttons or scan_melds) or {}
-        # 部分尺寸正規化後會漏槓。原圖僅補提示，不能用模板分數推斷按鈕可點。
+        return self._finish_detection(frame, image, back, state, scan_melds)
+
+    def refresh_meld(self, original, frame, state, min_confidence):
+        """僅沿用同一觀察中逐像素未變的可信暗牌，重查按鈕、槓及出牌者。"""
+        controls = getattr(self.detector, "detect_controls", None)
+        if (not callable(controls) or not self.scan_reaction_target or self.scan_buttons
+                or original is None or original.shape != frame.shape or state is not self.last_state
+                or needs_recapture(state) or _is_round_over(state) or state.get("is_animating")
+                or state.get("is_my_turn") is not False or not state.get("reaction_target")
+                or (state.get("validity") or {}).get("is_valid") is not True
+                or (state.get("verification") or {}).get("is_stable") is not True):
+            return None
+        cards = state.get("hand_cards", ())
+        boxes = boxes_from_cards(cards, self.last_back)
+        rows = discard_hand_rows(boxes, frame.shape)
+        if (rows is None or len(boxes) != len(cards)
+                or not all(b.confidence >= max(.6, min_confidence) for b in boxes)
+                or not np.array_equal(original[rows], frame[rows])):
+            return None
+        image, back = normalize_frame(frame, self.base_height)
+        if back != self.last_back:
+            return None
+        fresh = controls(image)
+        # 局部重拍不寫入手牌歷史，也不沿用舊的反應目標或按鈕。
+        return self._finish_detection(frame, image, back, {**fresh, "hand_cards": cards}, False)
+
+    def _finish_detection(self, frame, image, back, state, scan_melds):
+        """完整辨識和快速重拍共用原尺寸槓補查及目標比對。"""
+        # 部分尺寸正規化後會漏槓。原圖只補候選，仍須通過唯一性、穩定及重拍檢查。
         if self.scan_reaction_target and back != 1.0 and not scan_melds:
             buttons = state.get("action_buttons", ())
             kinds = {button_action(b.get("name", "")) for b in buttons}
@@ -273,7 +383,7 @@ class DetectorVision:
             self.scan_reaction_target
             and not any(state.get(flag) for flag in ("is_my_turn", "is_animating", "in_settlement"))
             and any(
-                button_action(b.get("name", "")) in ("chi", "pong", "kong")
+                button_action(b.get("name", "")) in self.target_actions
                 and b.get("confidence", 0.0) >= MIN_MELD_BUTTON_CONFIDENCE
                 for b in state.get("action_buttons", ())
             )
@@ -282,19 +392,162 @@ class DetectorVision:
         self.last_state, self.last_back = state, back
         return state
 
+    def _waiting_controls(self, image, previous, info):
+        """僅限上一幀已確認沒有提示的等待畫面。任何新提示都交回完整辨識。"""
+        detector = self.detector
+        if not all(callable(getattr(detector, name, None)) for name in (
+            "control_roi", "prepare_controls", "detect_control_animation",
+            "detect_control_buttons", "detect_turn_and_settlement",
+        )):
+            # 相容只有 detect_controls 的辨識器，沿用原本的整組比對。
+            if not _same_controls(previous.frame, image, self.base_height):
+                info["controls"] = "legacy_refresh"
+                return detector.detect_controls(image)
+            changed = []
+        else:
+            changed = _changed_controls(detector, previous.frame, image, self.base_height, info)
+        info["changed_regions"] = changed
+        info["controls"] = "full_hit" if not changed else "refresh"
+        fresh = {key: previous.state[key] for key in (
+            "is_my_turn", "action_buttons", "is_animating", "in_settlement", "active_animations")}
+        if not changed:
+            return fresh
+
+        scale = detector.prepare_controls(image)
+        if "animation" in changed:
+            fresh["is_animating"], fresh["active_animations"] = detector.detect_control_animation(image, scale)
+        if "buttons" in changed:
+            fresh["action_buttons"] = detector.detect_control_buttons(image, scale)
+            if fresh["action_buttons"]:
+                # 槓按鈕會改變箭頭門檻，禁止用舊回合判定；外層會重新跑完整流程。
+                return fresh
+        if "arrow" in changed or "settlement" in changed:
+            fresh["is_my_turn"], fresh["in_settlement"] = detector.detect_turn_and_settlement(
+                image, current_scale=scale, kong_prompt=False)
+        info["reused_groups"] = [name for name, refresh in (
+            ("animation", "animation" in changed), ("buttons", "buttons" in changed),
+            ("turn_settlement", "arrow" in changed or "settlement" in changed),
+        ) if not refresh]
+        if info["reused_groups"]:
+            info["controls"] = "partial_hit"
+        return fresh
+
+    def reuse_row(self, frame, previous, expected, *, waiting=False, reject_only=False, info=None):
+        """一次操作內只複用完全相同的整列暗牌。按鈕、回合、動畫及驗證歷史仍取新幀。"""
+        if info is None:
+            info = {}
+        if not self.hand_reuse or previous is None or self.scan_buttons:
+            info["row"] = "no_previous" if previous is None else "disabled"
+            return None
+        controls = getattr(self.detector, "detect_controls", None)
+        verifier = getattr(self.detector, "verifier", None)
+        old = previous.state
+        if (not callable(controls) or not callable(getattr(verifier, "update", None))
+                or not callable(getattr(verifier, "validate_state", None))
+                or previous.frame.shape != frame.shape or previous.frame.dtype != frame.dtype
+                or old.get("is_animating") is not False or old.get("in_settlement") is not False
+                or old.get("active_animations") or old.get("action_buttons") or old.get("reaction_target")):
+            info["row"] = "previous_prompt_or_animation" if (
+                old.get("is_animating") or old.get("in_settlement") or old.get("active_animations")
+                or old.get("action_buttons") or old.get("reaction_target")) else "incompatible"
+            return None
+        cards = old.get("hand_cards", ())
+        boxes = boxes_from_cards(cards, previous.back)
+        rows = discard_hand_rows(boxes, frame.shape)
+        valid = old.get("validity") or {}
+        count = len(boxes)
+        drop = [f"Sudden hand count drop: {count + 2} -> {count}"]
+        if reject_only:
+            # 不可信的失敗幀只可沿用拒絕結論；完整手牌搜尋區變動就重新跑模板。
+            if rows is None:
+                return None
+            top = min(rows.start, max(0, int(frame.shape[0] * .68) - 3))
+            if (waiting or not any(c.get("low_confidence") for c in cards)
+                    or valid.get("is_valid") is not False or not valid.get("need_recap")
+                    or not np.array_equal(previous.frame[top:], frame[top:])):
+                return None
+        elif rows is None or count != len(cards):
+            info["row"] = "invalid_boxes"
+            return None
+        elif Counter(b.tile for b in boxes) != expected:
+            info["row"] = "unexpected_hand"
+            return None
+        elif (any(c.get("low_confidence") for c in cards)
+                or not all(b.tile < 34 and b.confidence >= max(.6, previous.min_confidence) for b in boxes)
+                or ((valid.get("is_valid") is not True or valid.get("need_recap"))
+                    and (waiting or valid.get("reasons") != drop))):
+            info["row"] = "untrusted_hand"
+            return None
+        elif not np.array_equal(previous.frame[rows], frame[rows]):
+            info["row"] = "row_pixels_changed"
+            return None
+        image, back = normalize_frame(frame, self.base_height)
+        if back != previous.back:
+            info["row"] = "scale_changed"
+            return None
+        if (waiting and self.reuse_discard_controls and old.get("is_my_turn") is False
+                and old.get("action_buttons") == [] and old.get("active_animations") == []):
+            fresh = self._waiting_controls(image, previous, info)
+        else:
+            info["controls"] = ("disabled" if not self.reuse_discard_controls else
+                                "previous_turn" if old.get("is_my_turn") else "missing_flags")
+            fresh = controls(image)
+        expected_turn = not waiting
+        if (fresh.get("is_my_turn") is not expected_turn or fresh.get("is_animating") is not False
+                or fresh.get("in_settlement") is not False or fresh.get("active_animations")
+                or fresh.get("action_buttons") != []):
+            info["row"] = "new_prompt_or_transition"
+            return None
+        info["row"] = "hit"
+        # 成功前不修改歷史，避免回退完整辨識時同一幀計入兩次。
+        state = {**fresh, "hand_cards": cards, "verification": verifier.update(cards),
+                 "validity": verifier.validate_state(cards, in_settlement=False)}
+        return self._finish_detection(frame, image, back, state, False)
+
+    def detect_meld_poll(self, frame, previous):
+        """只在所有辨識區逐像素一致時重用模板結果，新幀仍須加入驗證歷史。"""
+        verifier = getattr(self.detector, "verifier", None)
+        if (verifier is None and previous is not None and not needs_recapture(previous.state)
+                and previous.matches(frame)):
+            # 無多幀歷史的辨識器沿用原本的穩定畫面比對。
+            self.last_state, self.last_back = previous.state, previous.back
+            return previous.state, True
+        # 動畫從 30% 高度開始，往上留邊給正規化插值。額外掃河牌或反應目標時不沿用。
+        top = max(0, int(frame.shape[0] * 0.30) - 3)
+        if (previous is None or not previous.state.get("hand_cards") or self.scan_buttons or "reaction_target" in previous.state
+                or previous.frame.shape != frame.shape
+                or not callable(getattr(verifier, "update", None))
+                or not callable(getattr(verifier, "validate_state", None))
+                or not np.array_equal(previous.frame[top:], frame[top:])):
+            return self.detect(frame), False
+
+        state = previous.state.copy()
+        cards = state["hand_cards"]
+        state["verification"] = verifier.update(cards)
+        state["validity"] = verifier.validate_state(cards, in_settlement=bool(state.get("in_settlement")))
+        state.pop("performance", None)  # 舊幀的模板耗時不屬於這次重拍。
+        self.last_state, self.last_back = state, previous.back
+        return state, True
+
     def remember_confirmed_meld(self, frame: ConfirmedMeldFrame | None) -> None:
         """把最後一幀已驗證的副露畫面交給下一次整局觀察。"""
         self._confirmed_meld_frame = frame
 
     def read_pass_prompt(self, frame: np.ndarray) -> tuple[dict[str, Any], float] | None:
         """逾時時讀取過牌提示的棄牌與座位，保留原有的多幀手牌辨識歷史。"""
+        self.pass_read_reason = "controls_unavailable"
         detect_controls = getattr(self.detector, "detect_controls", None)
         if detect_controls is None:
             return None
         image, back = normalize_frame(frame, self.base_height)
         state = detect_controls(image)
-        if any(state.get(flag) for flag in ("is_my_turn", "is_animating", "in_settlement")):
+        if _is_round_over(state) or state.get("is_my_turn"):
+            self.pass_read_reason = "round_over" if _is_round_over(state) else "my_turn"
             return None
+        if state.get("is_animating"):
+            self.pass_read_reason = "animation"
+            return None
+        self.pass_read_reason = "no_meld_button"
         if not any(
             button_action(b.get("name", "")) in ("chi", "pong", "kong")
             and b.get("confidence", 0.0) >= MIN_MELD_BUTTON_CONFIDENCE
@@ -302,6 +555,7 @@ class DetectorVision:
         ):
             return None
         target = self._match_reaction_target(image)
+        self.pass_read_reason = "target_unknown" if target is None else "identified"
         if target is None:
             return None
         return {**state, "reaction_target": target}, back
@@ -310,11 +564,39 @@ class DetectorVision:
         """副露確認只用於下一次觀察；畫面有變時驗證新辨識的暗牌。"""
         confirmed = self._confirmed_meld_frame
         self._confirmed_meld_frame = None
+        if confirmed is not None and confirmed.proof_guard is not None:
+            # 交叉核對只授權下一張新畫面，重查操作區及視窗，不能延續到別回合。
+            if confirmed.proof_guard():
+                expected = Counter(int(c["name"]) for c in confirmed.state["hand_cards"])
+                fresh = self.reuse_row(frame, confirmed, expected)
+                if (fresh is not None and not needs_recapture(fresh) and not fresh.get("action_buttons")
+                        and confirmed.proof_guard()):
+                    return fresh, True
+                if fresh is not None:
+                    return {}, False
+            return self.detect(frame), False
         if confirmed is not None and confirmed.matches(frame):
             self.last_state, self.last_back = confirmed.state, confirmed.back
             return confirmed.state, True
 
+        window = self.discard_window
+        if window is not None and confirmed is None:
+            started = time.perf_counter()
+            info = {}
+            previous, window.previous_row = window.previous_row, None
+            state = self.reuse_row(frame, previous, window.expected_row, waiting=True, info=info)
+            if state is not None:
+                window.row_hits += 1
+                path = "row_controls" if info.get("controls") == "full_hit" else "row"
+                window.frame_checks.append({**_frame_check(state, path, started), **info})
+                return state, False
         state = self.detect(frame)
+        if window is not None and confirmed is None:
+            window.frame_checks.append({**_frame_check(state, "full", started), **info})
+            window.previous_row = ConfirmedMeldFrame(frame.copy(), state, self.last_back, window.check.minimum)
+        if self.shadow_buffer is not None:
+            # 後續 snapshot 可能因為多幀未穩定而回傳 None，仍需知道第一幀的實際辨識。
+            self.shadow_buffer.append((frame, state, self.last_back))
         # 仍要重辨識變動的畫面，但暗牌已交叉確認過，就不用為出牌再辨識一次。
         hand_confirmed = (
             confirmed is not None
@@ -384,7 +666,7 @@ class DetectorVision:
         return boxes
 
     def checked_discard_hand_boxes(
-        self, frame: np.ndarray, next_frame: np.ndarray,
+        self, frame: np.ndarray, next_frame: np.ndarray, *, require_pair: bool = False,
     ) -> tuple[list[TileBox], bool] | None:
         """補驗證用。相同手牌列可用第二幀的控制狀態確認，不再重跑模板。"""
         boxes = self.hand_boxes(frame)
@@ -392,7 +674,8 @@ class DetectorVision:
         validity = state.get("validity") or {}
         if not _discard_turn_has_ended(state) or validity.get("need_recap") or validity.get("is_valid") is False:
             return None
-        if (state.get("verification") or {}).get("is_stable") is True:
+        # 像素未穩定時，過往歷史不可取代點擊後第二張畫面。
+        if not require_pair and (state.get("verification") or {}).get("is_stable") is True:
             return boxes, False
 
         detect_controls = getattr(self.detector, "detect_controls", None)
@@ -461,14 +744,29 @@ class VisionObserver:
         self._clock = clock
         self._startup_timeout = startup_timeout
         self._startup_deadline = None
+        self._waiting_guard = None
+
+    def remember_waiting(self, tiles, guard):
+        """僅保存已核對的等待訊號，絕不快取可以操作的牌框或按鈕。"""
+        melds = self.meld_count_fn() if self.meld_count_fn else 0
+        if classify_hand(tiles, hand_size=self.hand_size, meld_count=melds) == HAND_WAITING:
+            self._waiting_guard = guard
 
     def snapshot(self) -> Snapshot | None:
+        waiting, self._waiting_guard = self._waiting_guard, None
+        if waiting is not None and waiting() is None:
+            return Snapshot(PHASE_WAITING, detail={"confirmed_discard": True})
         if self._startup_timeout and self._startup_deadline is None:
             self._startup_deadline = self._clock() + self._startup_timeout
         frame = self.capture_fn()
         if frame is None:
             return None
 
+        draw_check = getattr(self.vision, "draw_check", None)
+        if draw_check and draw_check(frame):
+            # 攤牌時張數會劇變，在寫入多幀手牌歷史之前直接收尾。
+            return Snapshot(PHASE_OVER, detail={"round_draw": True},
+                            data={"active_animations": ["anim_round_draw"]})
         state, meld_hand_reused = self.vision.detect_for_observation(frame)
         if not state:
             return None
@@ -498,6 +796,9 @@ class VisionObserver:
             phase = PHASE_WAITING  # 動畫中不動作
         elif my_turn and status == HAND_MY_TURN:
             phase = PHASE_MY_TURN
+        elif status == HAND_MY_TURN and "pass" in actions:
+            # 自己的槓提示可能遮住箭頭；不能當成別家打牌後的過牌提示。
+            phase = PHASE_WAITING
         elif actions:
             phase = PHASE_REACTION
         else:

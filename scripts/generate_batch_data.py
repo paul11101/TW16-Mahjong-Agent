@@ -112,6 +112,23 @@ class BatchRecordingPolicy:
         return decision
 
 
+def _reconcile_winning_records(records: list[dict], result: GameResult) -> list[dict]:
+    winner_seats = set(result.winner_seats)
+    filtered = [
+        record
+        for record in records
+        if _action_type_value(record["action"].get("action")).lower() != "win"
+        or record["observation"]["seat"] in winner_seats
+    ]
+    if not filtered and records:
+        raise RuntimeError("reconciling winning records removed all decision records")
+    if len(filtered) != len(records):
+        for index, record in enumerate(filtered):
+            record["decision_id"] = str(index)
+        records[:] = filtered
+    return records
+
+
 def _attach_game_result(records: list[dict], result: GameResult) -> None:
     if not records:
         raise RuntimeError("completed game produced no decision records")
@@ -197,6 +214,7 @@ def _simulate_game_records(
         )
     except AssertionError as error:
         raise BatchIntegrityError(str(error)) from error
+    _reconcile_winning_records(records, result)
     _attach_game_result(records, result)
     return records
 

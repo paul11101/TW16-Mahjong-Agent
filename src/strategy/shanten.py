@@ -1,4 +1,8 @@
+from collections import Counter
+from collections.abc import Iterator
 from functools import lru_cache
+
+from src.rules.game_state import is_basic_win
 from .interfaces import Tile
 
 
@@ -6,106 +10,110 @@ from .interfaces import Tile
 # max_melds 必須納入快取鍵，確保一般牌型與不同副露數量不會共用錯誤結果
 @lru_cache(maxsize=16_384)
 def _search(state: bytes, melds: int, pair: int, taatsu: int, max_melds: int) -> int:
-    # 優先找出第一張尚未處理的牌，牌用盡時直接回傳向聽數
-    for tile, count in enumerate(state):
-        if count > 0:
-            break
-    else:
+    # 跳過開頭數量為零的牌種，保留原牌號來判斷花色。
+    tile = len(state) - len(state.lstrip(b"\x00"))
+    if tile == len(state):
         usable_taatsu = min(taatsu, max(0, max_melds - melds))
         return max_melds * 2 - melds * 2 - usable_taatsu - pair
 
-    # 每一條分支修改前後都還原牌數，避免影響其他拆牌方式
-    cards = list(state)
-    best = 99
-
-    # 情況 1：把目前這張牌當成孤張
+    # 每種拆法都先拿走一張，剩下的牌只在本次搜尋中修改。
+    cards = bytearray(state)
     cards[tile] -= 1
-    result = _search(bytes(cards), melds, pair, taatsu, max_melds)
-    if result < best:
-        best = result
-    cards[tile] += 1
+    best = _search(bytes(cards), melds, pair, taatsu, max_melds)
 
-    # 情況 2：刻子
-    if cards[tile] >= 3:
-        cards[tile] -= 3
-        result = _search(bytes(cards), melds + 1, pair, taatsu, max_melds)
-        if result < best:
-            best = result
-        cards[tile] += 3
-
-    # 情況 3：順子（僅適用 0~26 的三種數牌）
-    if tile < 27 and tile % 9 <= 6 and cards[tile + 1] > 0 and cards[tile + 2] > 0:
+    # 面子與搭子已滿時，再拆搭子與直接丟掉兩張等價。
+    need_taatsu = melds + taatsu < max_melds
+    # 對子可以當眼睛或搭子，有第三張時也能組刻子。
+    if cards[tile]:
         cards[tile] -= 1
-        cards[tile + 1] -= 1
-        cards[tile + 2] -= 1
-        result = _search(bytes(cards), melds + 1, pair, taatsu, max_melds)
-        if result < best:
-            best = result
+        rest = bytes(cards)
+        if not pair:
+            best = min(best, _search(rest, melds, 1, taatsu, max_melds))
+        if need_taatsu:
+            best = min(best, _search(rest, melds, pair, taatsu + 1, max_melds))
+        if cards[tile]:
+            cards[tile] -= 1
+            best = min(best, _search(bytes(cards), melds + 1, pair, taatsu, max_melds))
+            cards[tile] += 1
         cards[tile] += 1
-        cards[tile + 1] += 1
-        cards[tile + 2] += 1
 
-    # 情況 4：對子，分別嘗試眼睛與搭子
-    if cards[tile] >= 2:
-        cards[tile] -= 2
-        if pair == 0:
-            result = _search(bytes(cards), melds, 1, taatsu, max_melds)
-            if result < best:
-                best = result
-        result = _search(bytes(cards), melds, pair, taatsu + 1, max_melds)
-        if result < best:
-            best = result
-        cards[tile] += 2
-
-    # 情況 5：相鄰搭子
-    if tile < 27 and tile % 9 <= 7 and cards[tile + 1] > 0:
-        cards[tile] -= 1
-        cards[tile + 1] -= 1
-        result = _search(bytes(cards), melds, pair, taatsu + 1, max_melds)
-        if result < best:
-            best = result
-        cards[tile] += 1
-        cards[tile + 1] += 1
-
-    # 情況 6：嵌張搭子
-    if tile < 27 and tile % 9 <= 6 and cards[tile + 2] > 0:
-        cards[tile] -= 1
-        cards[tile + 2] -= 1
-        result = _search(bytes(cards), melds, pair, taatsu + 1, max_melds)
-        if result < best:
-            best = result
-        cards[tile] += 1
-        cards[tile + 2] += 1
+    # 字牌不能成順，數牌的相鄰搭子和嵌張不能跨花色。
+    if tile < 27:
+        rank = tile % 9
+        if rank <= 7 and cards[tile + 1]:
+            cards[tile + 1] -= 1
+            if need_taatsu:
+                best = min(best, _search(bytes(cards), melds, pair, taatsu + 1, max_melds))
+            if rank <= 6 and cards[tile + 2]:
+                cards[tile + 2] -= 1
+                best = min(best, _search(bytes(cards), melds + 1, pair, taatsu, max_melds))
+                cards[tile + 2] += 1
+            cards[tile + 1] += 1
+        if need_taatsu and rank <= 6 and cards[tile + 2]:
+            cards[tile + 2] -= 1
+            best = min(best, _search(bytes(cards), melds, pair, taatsu + 1, max_melds))
 
     return best
 
 
-# 台灣 16 張麻將一般牌型的向聽數計算器
+# 只扣除自己手牌與副露，河牌及對手副露的影響由未見張數處理。
+def drawable_tiles(hand: tuple[Tile, ...], fixed: tuple[Tile, ...] = ()) -> Iterator[Tile]:
+    owned = Counter(hand + fixed)
+    return (t for t in range(34) if owned[t] < 4)
+
+
+# 同一手牌的聽牌檢查與進張評估共用胡張。快取鍵包含副露牌種。
+@lru_cache(maxsize=1024)
+def winning_tiles(
+    hand: tuple[Tile, ...], meld_count: int, fixed: tuple[Tile, ...] = (),
+) -> tuple[Tile, ...]:
+    cards = list(hand)
+    return tuple(t for t in drawable_tiles(hand, fixed) if is_basic_win(cards + [t], meld_count))
+
+
 class Taiwan16ShantenCalculator:
-    # 台灣 16 張胡牌需要 5 組面子
     MAX_MELDS = 5
+    fixed: tuple[Tile, ...] = ()
 
-    # 計算目前手牌的向聽數
-    def calculate(self,hand: tuple[Tile, ...]) -> int:
-        # 建立 34 種基本牌的數量表
+    def calculate(self, hand: tuple[Tile, ...]) -> int:
         counts = [0] * 34
-
-        # 統計目前手牌中每種牌的數量
         for tile in hand:
-            # 牌 ID 合法範圍為 0~41
             if not 0 <= tile <= 41:
                 raise ValueError(f"invalid tile id: {tile}")
+            if tile < 34:  # 花牌不參與拆牌
+                counts[tile] += 1
+                if counts[tile] > 4:
+                    raise ValueError(f"too many copies of tile: {tile}")
 
-            # 花牌 34~41 不參與一般牌型的向聽計算
-            if tile >= 34:
-                continue
-
-            # 對應牌的數量加一
+        state = bytes(counts)
+        for tile in self.fixed:
             counts[tile] += 1
-
-            # 一種普通牌最多只能有四張
             if counts[tile] > 4:
-                raise ValueError(f"too many copies of tile:  {tile}")
+                raise ValueError(f"too many copies of tile: {tile}")
 
-        # 現在重複呼叫 calculate() 也能命中先前拆牌時的搜尋結果
-        return _search(bytes(counts), 0, 0, 0, self.MAX_MELDS)
+        value = _search(state, 0, 0, 0, self.MAX_MELDS)
+        if value != 0 or 4 not in counts:
+            return value
+
+        # 牌形為聽牌時，排除唯一胡張是第五張同牌的情況。
+        cards = tuple(t for t in hand if t < 34)
+        if len(cards) == 3 * self.MAX_MELDS + 1:
+            return 0 if winning_tiles(cards, 5 - self.MAX_MELDS, self.fixed) else 1
+        if len(cards) == 3 * self.MAX_MELDS + 2:
+            # 摸牌後至少要能打出一張，留下真正的聽牌。
+            for tile in sorted(set(cards), key=counts.__getitem__, reverse=True):
+                i = cards.index(tile)
+                if self.calculate(cards[:i] + cards[i + 1:]) == 0:
+                    return 0
+            return 1
+        return value
+
+
+class MeldShantenCalculator(Taiwan16ShantenCalculator):
+    def __init__(self, meld_count: int, fixed: tuple[Tile, ...] = ()):
+        if not 0 <= meld_count <= 5:
+            raise ValueError("meld_count must be between 0 and 5")
+        if any(not 0 <= t < 34 for t in fixed):
+            raise ValueError("invalid meld tile")
+        self.MAX_MELDS = 5 - meld_count
+        self.fixed = tuple(fixed)

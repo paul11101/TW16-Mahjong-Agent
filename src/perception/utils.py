@@ -42,7 +42,13 @@ def nms_1d_x(candidates, overlap_thresh=0.35, margin_thresh=0.03):
     keep.sort(key=lambda c: c['bbox'][0])
     return keep
 
-def match_templates_in_crop(image, roi_bbox, small_templates, orig_templates, target_keys, threshold, current_scale, overlap_thresh=0.35):
+def ordered_matches(match_one, keys, executor):
+    """依模板原順序合併，讓同分候選仍交由原本的 NMS 排序。"""
+    batches = map(match_one, keys) if executor is None else executor.map(match_one, keys)
+    return [item for batch in batches for item in batch]
+
+
+def match_templates_in_crop(image, roi_bbox, small_templates, orig_templates, target_keys, threshold, current_scale, overlap_thresh=0.35, *, executor=None):
     """
     多模板快速比對：
     使用與預處理模板完全一致的 current_scale 同步縮放搜尋區域，確保跨解析度比例精準對齊。
@@ -67,18 +73,19 @@ def match_templates_in_crop(image, roi_bbox, small_templates, orig_templates, ta
     clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
     small_crop_gray = clahe.apply(small_crop_gray)
 
-    raw_results = []
     window_ratio = current_scale / fast_scale
 
-    for name in target_keys:
+    def match_one(name):
+        """單張模板只讀共用灰階圖，各自保存結果以免改變同分時的排序。"""
+        matches = []
         if name not in small_templates:
-            continue
+            return matches
 
         small_template_gray = small_templates[name]
         t_h, t_w = small_template_gray.shape[:2]
 
         if small_crop_gray.shape[0] < t_h or small_crop_gray.shape[1] < t_w:
-            continue
+            return matches
 
         res = cv2.matchTemplate(small_crop_gray, small_template_gray, cv2.TM_CCOEFF_NORMED)
         loc = np.where(res >= threshold)
@@ -91,10 +98,13 @@ def match_templates_in_crop(image, roi_bbox, small_templates, orig_templates, ta
             confidence = float(res[pt[1], pt[0]])
             global_x = int(pt[0] / fast_scale) + x
             global_y = int(pt[1] / fast_scale) + y
-            raw_results.append({
+            matches.append({
                 'name': name,
                 'bbox': (global_x, global_y, scaled_w, scaled_h),
                 'confidence': confidence
             })
 
+        return matches
+
+    raw_results = ordered_matches(match_one, target_keys, executor)
     return nms_1d_x(raw_results, overlap_thresh=overlap_thresh)

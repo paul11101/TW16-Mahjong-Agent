@@ -64,12 +64,16 @@ class TorchScriptBackend:
     """載入 TorchScript checkpoint：輸入 [1, 555] float，輸出 [1, 125]。"""
 
     def __init__(self, path: str | Path, device: str = "cpu") -> None:
+        start = perf_counter()
         import torch
+        imported = perf_counter()
 
         self._torch = torch
         self.device = device
         self.model = torch.jit.load(str(path), map_location=device)
         self.model.eval()
+        self.load_ms = dict(torch_import=round((imported - start) * 1000, 2),
+                            checkpoint=round((perf_counter() - imported) * 1000, 2))
 
     def predict(self, features: Sequence[float], mask: Sequence[int]) -> Sequence[float]:
         torch = self._torch
@@ -273,14 +277,19 @@ def build_policy(
     if not path.is_file():
         raise FileNotFoundError(f"找不到 checkpoint：{path}")
 
+    start = perf_counter()
     sha = sha256_file(path)
+    hash_ms = (perf_counter() - start) * 1000
     policy = ModelPolicy(
         TorchScriptBackend(path, device),
         model_version=model_version or f"{path.stem}-{sha[:8]}",
         checkpoint_sha256=sha,
         timeout=timeout, trip_after=trip_after, cooldown=cooldown,
     )
+    warm_start = perf_counter()
     policy.warmup()
+    policy.startup_ms = dict(sha256=round(hash_ms, 2), **getattr(policy.backend, "load_ms", {}),
+                             warmup=round((perf_counter() - warm_start) * 1000, 2))
     return policy
 
 

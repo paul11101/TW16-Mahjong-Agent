@@ -1,13 +1,13 @@
-from collections import Counter
 from dataclasses import dataclass
 from typing import Sequence
 
 from src.common.schemas import ActionType
 from src.rules.game_result import GameResult, WinType
-from src.rules.game_state import is_basic_win
 
 from .dataset_builder import DecisionRecord
 from .evaluation_plan import EvaluationGame
+from .shanten import winning_tiles
+from .tile_efficiency import remove_discard
 
 
 @dataclass(frozen=True)
@@ -66,19 +66,10 @@ def discard_tenpai_counts(
             continue
 
         # 觀測記的是出牌前手牌，先移除本次實際打出的牌。
-        hand = list(obs.hand)
-        hand.remove(action.tile)
+        hand = remove_discard(obs.hand, action.tile)
         melds = obs.melds[seat]
-
-        owned = Counter(hand)
-        for meld in melds:
-            owned.update(meld)
-
-        # 逐種試補一張；副露計入面子數，也不能補出第五張相同的牌。
-        current = any(
-            owned[tile] < 4 and is_basic_win(hand + [tile], len(melds))
-            for tile in range(34)
-        )
+        fixed = tuple(t for group in melds for t in group)
+        current = bool(winning_tiles(hand, len(melds), fixed))
 
         # 上次棄牌後已聽，而且本座還有下一次棄牌，才計入分母。
         if previous:

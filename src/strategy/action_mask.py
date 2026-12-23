@@ -1,3 +1,5 @@
+from collections.abc import Iterable
+
 from src.common.schemas import ActionType
 from .interfaces import LegalAction, LegalActions
 
@@ -89,17 +91,12 @@ def action_to_index(action: LegalAction) -> int:
     raise ValueError(f"unsupported action type: {action.action}")
 
 
-# 根據目前所有合法動作建立固定長度的 Action Mask
-def build_action_mask(legal_actions: LegalActions) -> tuple[int, ...]:
-    # 先建立 125 個全為 0 的位置，代表全部動作都不可選
+def mask_from_indices(indices: Iterable[int]) -> tuple[int, ...]:
     mask = [0] * ACTION_SPACE_SIZE
-
-    # 將每一個合法動作轉換成索引
-    for action in legal_actions:
-        index = action_to_index(action)
-
-        # 合法動作對應的位置設為 1
+    for index in indices:
         mask[index] = 1
-
-    # 回傳固定長度的 Action Mask
     return tuple(mask)
+
+
+def build_action_mask(legal_actions: LegalActions) -> tuple[int, ...]:
+    return mask_from_indices(map(action_to_index, legal_actions))

@@ -1,11 +1,9 @@
 from dataclasses import replace
 
 from src.common.schemas import ActionType
-from .baseline import BaselineV05Policy
 from .candidate_scoring import score_candidates
 from .interfaces import CandidateEvaluation, Decision, LegalActions, Observation
 from .kong_policy import KongEfficiencyPolicy
-from .meld_policy import MeldShantenCalculator
 
 SUPPORTED_ACTIONS = frozenset({
     ActionType.WIN, ActionType.DISCARD, ActionType.CHI,
@@ -17,25 +15,31 @@ class ActionPolicy:
     strategy_version = "baseline_v1"
 
     def __init__(self, *, include_candidate_scores: bool = True):
-        self.reaction_policy = KongEfficiencyPolicy()
-        self.include_candidate_scores = include_candidate_scores
+        self.reaction_policy = KongEfficiencyPolicy(include_candidate_scores=include_candidate_scores)
+
+    @property
+    def include_candidate_scores(self) -> bool:
+        return self.reaction_policy.include_candidate_scores
+
+    @include_candidate_scores.setter
+    def include_candidate_scores(self, value: bool) -> None:
+        self.reaction_policy.include_candidate_scores = value
 
     def score_candidates(self, observation: Observation,
                          legal_actions: LegalActions) -> tuple[CandidateEvaluation, ...]:
         return score_candidates(observation, legal_actions)
 
-    # 先沿用原本決策，再附上候選資訊，不改成選擇最高分
+    # 胡牌與單一過牌可直接決定，只有需要明細時才另外評分。
     def decide(self, observation: Observation, legal_actions: LegalActions) -> Decision:
         actions = tuple(legal_actions)
         decision = self._select_action(observation, actions)
-        if not self.include_candidate_scores:
+        if decision.candidate_evaluations or not self.include_candidate_scores:
             return decision
         evaluations = self.score_candidates(observation, actions)
         return replace(decision, candidate_evaluations=evaluations)
 
     # 統一處理胡牌、反應與棄牌，候選分數僅供診斷
-    def _select_action(self, observation: Observation, legal_actions: LegalActions) -> Decision:
-        actions = tuple(legal_actions)
+    def _select_action(self, observation: Observation, actions: LegalActions) -> Decision:
         if not actions:
             raise ValueError("legal_actions cannot be empty")
         for action in actions:
@@ -51,28 +55,12 @@ class ActionPolicy:
         if not 0 <= observation.seat < 4:
             raise ValueError("invalid player seat")
 
-        discard_actions = [a for a in actions if a.action == ActionType.DISCARD]
-        has_meld_action = any(
-            a.action in (ActionType.CHI, ActionType.PONG, ActionType.KONG) for a in actions
-        )
-
-        # 吃碰槓與 PASS 繼續交給既有反應策略
-        if has_meld_action:
+        # 吃碰槓和棄牌共用同一手的評估，避免輸出候選時重算。
+        if any(a.action != ActionType.PASS for a in actions):
             decision = self.reaction_policy.decide(observation, actions)
-            self._check_legal_decision(decision, actions)
-            if decision.action.action != ActionType.DISCARD:
-                return decision
-
-        # 棄牌繼續使用公開資訊 Baseline
-        if discard_actions:
-            calculator = MeldShantenCalculator(len(observation.melds[observation.seat]))
-            decision = BaselineV05Policy(calculator).decide(observation, discard_actions)
             return self._check_legal_decision(decision, actions)
 
-        for action in actions:
-            if action.action == ActionType.PASS:
-                return Decision(action=action, score=0.0, reason="only pass is available")
-        raise ValueError("no safe legal action available")
+        return Decision(action=actions[0], score=0.0, reason="only pass is available")
 
     @staticmethod
     def _check_legal_decision(decision: Decision, legal_actions: LegalActions) -> Decision:

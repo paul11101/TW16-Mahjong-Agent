@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "source_manifest": "C:\\Users\\沈世翔\\Documents\\GitHub\\TW16-Mahjong-Agent\\data\\raw_million_shards\\manifest.json",
+  "completion_marker": "C:\\Users\\沈世翔\\Documents\\GitHub\\TW16-Mahjong-Agent\\data\\raw_million_shards\\validation_summary.json",
+  "reserved_seed_config": "C:\\Users\\沈世翔\\Documents\\GitHub\\TW16-Mahjong-Agent\\configs\\w12_shards.json",
+  "teacher_version": "baseline_style_wrapper_v1",
+  "reserved_seeds": {
+    "val": [
+      41000,
+      41010,
+      41020,
+      41030,
+      41040,
+      41050,
+      41060,
+      41070,
+      41080,
+      41090
+    ],
+    "test": [
+      41005,
+      41015,
+      41025,
+      41035,
+      41045,
+      41055,
+      41065,
+      41075,
+      41085,
+      41095
+    ]
+  },
+  "source_shard_count": 46,
+  "source_effective_decisions": 1000232,
+  "split": "quarantine",
+  "shard_count": 0,
+  "complete_games": 0,
+  "effective_decisions": 0,
+  "shards": []
+}

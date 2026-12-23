@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-from .action_mask import action_to_index, build_action_mask
+from .action_mask import action_to_index, mask_from_indices
 from .encoder import encode_observation
 from .interfaces import Decision, LegalAction, Observation
 from .public_features import extract_public_features
@@ -37,7 +37,8 @@ def record_to_sample(record: DecisionRecord) -> TrainingSample:
     if not actions or any(not isinstance(action, LegalAction) for action in actions):
         raise ValueError("legal_actions must contain Strategy LegalAction objects")
 
-    if len({action.id for action in actions}) != len(actions):
+    indices = {a.id: action_to_index(a) for a in actions}
+    if len(indices) != len(actions):
         raise ValueError("action ids must be unique")
 
     # 比對完整動作，避免把 ID 相同但內容不同的動作當成訓練標籤
@@ -45,8 +46,7 @@ def record_to_sample(record: DecisionRecord) -> TrainingSample:
         raise ValueError("decision must select an action from legal_actions")
 
     # 每個候選動作都要對應不同索引，動作遮罩才能區分它們
-    indices = tuple(action_to_index(action) for action in actions)
-    if len(set(indices)) != len(indices):
+    if len(set(indices.values())) != len(indices):
         raise ValueError("action indices must be unique within a decision")
 
     # 沿用公開資訊的檢查，先確認副露、花牌與剩餘牌數等資料有效
@@ -58,17 +58,24 @@ def record_to_sample(record: DecisionRecord) -> TrainingSample:
         strategy_version=record.strategy_version,
         rule_version=record.rule_version,
         features=encode_observation(record.observation),
-        action_mask=build_action_mask(actions),
-        action_index=action_to_index(record.decision.action),
+        action_mask=mask_from_indices(indices.values()),
+        action_index=indices[record.decision.action.id],
         wall_seed=record.wall_seed,
     )
+
+
+# 寫檔與盤點使用相同的欄位順序、編碼與行尾。
+def sample_line(sample: TrainingSample) -> bytes:
+    text = json.dumps(sample.to_dict(), ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    return (text + "\n").encode("utf-8")
+
 
 def write_dataset(records: Iterable[DecisionRecord], output: str | Path) -> int:
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
 
     # 每筆樣本寫成一行 JSON；檔案已存在時會拒絕覆寫
-    stream = output.open("x", encoding="utf-8", newline="\n")
+    stream = output.open("xb")
     count, seen = 0, set()
     try:
         with stream:
@@ -80,9 +87,7 @@ def write_dataset(records: Iterable[DecisionRecord], output: str | Path) -> int:
                     raise ValueError(f"duplicate decision: {key}")
 
                 seen.add(key)
-                stream.write(json.dumps(
-                    sample.to_dict(), ensure_ascii=False, allow_nan=False, separators=(",", ":"),) + "\n"
-                )
+                stream.write(sample_line(sample))
                 count += 1
             if count == 0:
                 raise ValueError("records cannot be empty")
@@ -91,4 +96,3 @@ def write_dataset(records: Iterable[DecisionRecord], output: str | Path) -> int:
         output.unlink(missing_ok=True)
         raise
     return count
-

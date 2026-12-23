@@ -47,11 +47,15 @@ def execute_discard(
     verifier: Any | None = None,
     retry: Any | None = None,
     already_done: Callable[[], bool] | None = None,
+    confirm_unstable: Callable[[], bool] | None = None,
+    check_discard: Callable[[str], str | None] | None = None,
+    pending: Any | None = None,
 ) -> tuple[ActionReceipt, ClickPlan | None]:
     """執行一次出牌點擊，回傳 (回執, 點擊計畫)。計畫失敗時第二個值為 None。"""
 
     def plan_fn() -> PlannedClicks:
-        plan = plan_discard_click(decision, mapper, region)
+        occurrence = pending.occurrence(decision.action.tile, mapper.boxes) if pending is not None else 0
+        plan = plan_discard_click(decision, mapper, region, occurrence=occurrence)
         return PlannedClicks((plan.frame_point,), (plan.screen_point,), detail=plan)
 
     receipt, planned = execute_action(
@@ -68,6 +72,8 @@ def execute_discard(
         foreground_check=foreground_check,
         verifier=verifier,
         retry=retry,
-        already_done=already_done,
+        already_done=already_done, confirm_unstable=confirm_unstable,
+        check_discard=check_discard,
+        pending=pending,
     )
     return receipt, (planned.detail if planned is not None else None)

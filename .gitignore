@@ -19,9 +19,11 @@ htmlcov/
 
 # 模型檔（通常很大，不放 Git）
 models/*.pt
+models/**/*.pt
 models/*.pth
 models/*.onnx
 models/*.json
+models/**/*.json
 
 # 訓練資料（通常很大）
 # 忽略資料集與產生的資料
@@ -41,12 +43,9 @@ data/processed/*.json
 *.log
 *.tmp
 
-# 執行時產生的 JSONL 事件紀錄（保留 logs/.gitkeep）
-logs/*.jsonl
-logs/*.json
-logs/*.png
-logs/*.bak
-logs/*.txt
+# 忽略執行紀錄及測試批次（含子目錄），保留目錄占位檔
+/logs/*
+!/logs/.gitkeep
 
 # 環境變數 / 機密設定
 .env

@@ -2,12 +2,9 @@ import random
 
 from src.common.schemas import ActionType
 
-from .interfaces import Decision, LegalActions, Observation
+from .interfaces import Decision, LegalAction, LegalActions, Observation
 from .public_features import extract_public_features
-from .tile_efficiency import (
-    ShantenCalculator,
-    iter_best_discard_evaluations,
-)
+from .tile_efficiency import ShantenCalculator, best_discard, draw_counts
 
 
 # 隨機策略，只負責從合法動作中隨機選擇
@@ -26,6 +23,13 @@ class RandomPolicy:
             score = 0.0,
             reason = "random legal action",
         )
+
+
+def discard_decision(action: LegalAction, shanten: int, count: int, upper: int | None) -> Decision:
+    reason = f"shanten = {shanten}, effective_draws = {count}"
+    if upper is not None:
+        reason += f", unseen_upper_bound = {upper}"
+    return Decision(action, float(-shanten), reason)
 
 
 # 基本策略，優先胡牌並使用牌效率比較出牌
@@ -74,72 +78,12 @@ class BaselinePolicy:
             # 每次決策只取得一次公開資訊
             unseen = self._unseen_upper_bounds(observation)
 
-            best_quality = None
-            best = None
-
-            # 沿用共用流程，只評估最低向聽候選的有效進張
-            for tile, shanten, draws in iter_best_discard_evaluations(
-                observation.hand,
-                (action.tile for action in discard_actions),
-                self.calculator,
-            ):
-                # 使用公開資訊時，排除已經全部可見的牌種
-                available = (
-                    draws
-                    if unseen is None
-                    else tuple(
-                        draw
-                        for draw in draws
-                        if unseen[draw] > 0
-                    )
-                )
-
-                effective_count = len(available)
-
-                # 基本策略固定使用 0，因此只比較有效進張種類數
-                unseen_count = (
-                    0
-                    if unseen is None
-                    else sum(unseen[draw] for draw in available)
-                )
-
-                # 先比較未見張數上限，再比較有效進張種類數
-                quality = (unseen_count, effective_count)
-
-                # 完全平手時，保留原本合法動作的順序
-                if best_quality is None or quality > best_quality:
-                    best_quality = quality
-                    best = (
-                        tile,
-                        shanten,
-                        effective_count,
-                        unseen_count,
-                    )
-
-            assert best is not None
-            tile, shanten, effective_count, unseen_count = best
-
-            # 相同牌種有不同動作 ID 時，取原清單中的第一個
-            action = next(
-                action
-                for action in discard_actions
-                if action.tile == tile
+            tile, shanten, draws = best_discard(
+                observation.hand, (a.tile for a in discard_actions), self.calculator, unseen,
             )
-
-            reason = (
-                f"shanten = {shanten}, "
-                f"effective_draws = {effective_count}"
-            )
-
-            # 有使用公開資訊時，補上未見張數上限
-            if unseen is not None:
-                reason += f", unseen_upper_bound = {unseen_count}"
-
-            return Decision(
-                action=action,
-                score=float(-shanten),
-                reason=reason,
-            )
+            action = next(a for a in discard_actions if a.tile == tile)
+            count, upper = draw_counts(draws, unseen)
+            return discard_decision(action, shanten, count, upper if unseen is not None else None)
 
         # 沒有向聽計算器時，維持原本的第一個合法棄牌
         if discard_actions:
