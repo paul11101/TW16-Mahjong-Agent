@@ -7,6 +7,7 @@ import json
 import os
 import sys
 from hashlib import sha256
+from shutil import copyfile
 from time import perf_counter
 
 import torch
@@ -16,7 +17,7 @@ from torch.utils.data import DataLoader
 
 from src.control.release import sha256_file
 from src.strategy.dataset_loader import DecisionDataset
-from src.strategy.dataset_split import (W12_MANIFEST, load_w12_split, split_v1_by_game,)
+from src.strategy.dataset_split import (W12_MANIFEST, load_w12_split, load_w13_split, split_v1_by_game,)
 from src.strategy.freeze_dataset import DATA_DIR, DATA_FILE, VERSION
 from src.strategy.training_sample import SCHEMA_VERSION
 from src.strategy.vlog_executor import build_executor
@@ -251,6 +252,15 @@ def _train_w12(split, runs_dir, device, epochs, resume):
     # 模型初始化與資料洗牌使用獨立亂數狀態
     torch.manual_seed(config["seed"])
     shuffle = torch.Generator().manual_seed(config["seed"])
+    w13 = split.source["group"] == "10m"
+
+    if w13:
+        # 全量資料只洗牌一次，依 W12 的更新次數分段存檔
+        interval = config["updates"]
+        config["compare_updates"] = interval
+        config["updates"] = math.ceil(len(split.train) / size)
+        chunks = torch.randperm( len(split.train), generator=shuffle).split(interval * size)
+        epochs = len(chunks)
 
     model = build_executor(config["version"]).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=config["lr"])
@@ -268,7 +278,7 @@ def _train_w12(split, runs_dir, device, epochs, resume):
     samples = sum(item["train"]["samples"] for item in history)
 
     # 正式組依固定更新次數計算需要的訓練輪數
-    if not trial:
+    if not trial and not w13:
         epochs = math.ceil(config["updates"] * size / len(split.train))
 
     if len(history) >= epochs:
@@ -276,7 +286,7 @@ def _train_w12(split, runs_dir, device, epochs, resume):
 
     runs_dir.mkdir(exist_ok=True, parents=True)
     folder = Path(mkdtemp(
-        prefix=f"w12_{split.source['group']}_",
+        prefix="w13_10m_" if w13 else f"w12_{split.source['group']}_",
         dir=runs_dir,
     ))
     checkpoint = folder / "last.pt"
@@ -293,10 +303,11 @@ def _train_w12(split, runs_dir, device, epochs, resume):
         split.val, batch_size=size, pin_memory=gpu,
     )
 
+    # W13 的 epoch 代表存檔段次，續訓時從下一段接續原本的洗牌順序
     for epoch in range(len(history) + 1, epochs + 1):
-        order = torch.randperm(len(split.train), generator=shuffle)
+        order = chunks[epoch - 1] if w13 else torch.randperm(len(split.train), generator=shuffle)
 
-        if not trial:
+        if not trial and not w13:
             # 將不足一個批次的資料接到下一輪
             order = torch.cat((carry, order))
             # 最後一輪只取達到更新目標所需的完整批次
@@ -305,10 +316,11 @@ def _train_w12(split, runs_dir, device, epochs, resume):
             carry = order[stop:].clone() if epoch < epochs else order.new_empty(0)
             order = order[:stop]
 
+        # 千萬組由取樣器提供整批索引，停用自動分批並保留尾批
         train_loader = DataLoader(
             split.train,
-            batch_size=size,
-            sampler=order.tolist(),
+            batch_size=None if w13 else size,
+            sampler=order.split(size) if w13 else order.tolist(),
             pin_memory=gpu,
         )
 
@@ -347,8 +359,12 @@ def _train_w12(split, runs_dir, device, epochs, resume):
             "carry": carry,
         })
 
+        # 保留與 W12 更新次數相同的對照模型
+        if w13 and updates == interval:
+            copyfile(checkpoint, folder / f"step_{updates}.pt")
+
         print(
-            f"第 {epoch} 輪｜累計更新 {updates:,} 次｜"
+            f"進度 {epoch}/{epochs}｜累計更新 {updates:,} 次｜"
             f"累計讀取 {samples:,} 筆次｜"
             f"訓練 loss {train['loss']:.4f}｜"
             f"驗證 loss {val['loss']:.4f}｜"
@@ -364,6 +380,7 @@ def _train_w12(split, runs_dir, device, epochs, resume):
         "updates": updates,
         "samples": samples,
         "checkpoint_sha256": sha256_file(checkpoint),
+        "seconds": sum(h["seconds"] for h in history),
     }
 
     output = folder / "training_summary.json"
@@ -391,10 +408,15 @@ def train_w12(
     # 固定 CUDA 矩陣運算設定，確保續訓結果可重現
     os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 
-    print(f"W12 {group}｜正在核對分檔與牌山…", flush=True)
+    print(f"{group}｜正在核對分檔與牌山…", flush=True)
 
-    split = load_w12_split(manifest, group)
-    device = training_device(split.config["device"])
+    if group == "10m":
+        device = training_device("cuda")
+        print(f"正在準備訓練資料，指定裝置 {device}", flush=True)
+        split = load_w13_split(manifest.parent.parent)
+    else:
+        split = load_w12_split(manifest, group)
+        device = training_device(split.config["device"])
 
     previous = torch.get_deterministic_debug_mode()
     try:
@@ -424,6 +446,20 @@ def _w12_main(argv: list[str]) -> None:
 
 
 def main() -> None:
+    if sys.argv[1:2] == ["w13"]:
+        parser = argparse.ArgumentParser(description="W13 千萬組 BC 訓練")
+        parser.add_argument("group", choices=["10m"])
+        parser.add_argument("--resume", type=Path)
+        args = parser.parse_args(sys.argv[2:])
+
+        train_w12(
+            W12_MANIFEST,
+            DEFAULT_RUNS / "W13",
+            group=args.group,
+            resume=args.resume,
+        )
+        return
+
     if sys.argv[1:2] == ["w12"]:
         _w12_main(sys.argv[2:])
         return

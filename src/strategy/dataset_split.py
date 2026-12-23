@@ -1,4 +1,6 @@
 import json
+
+from array import array
 from collections import defaultdict
 from contextlib import closing
 from dataclasses import dataclass
@@ -7,13 +9,16 @@ from pathlib import Path
 from random import Random
 from time import perf_counter
 
-from torch.utils.data import Subset
+import torch
+from torch.utils.data import Dataset, Subset
 
 from .convert_batch import W11_TEACHER
-from .dataset_loader import DecisionDataset, ShardDataset, reserved_splits, verified_lines
+from .dataset_loader import (TARGET, DecisionDataset, ShardDataset, reserved_splits, verified_lines,)
+from .feature_spec import FEATURE_SIZE
 from .generate_dataset import generate_records
 from .ruleset_validation import validate_ruleset_version
 from .training_sample import SCHEMA_VERSION, TrainingSample
+from .validate_dataset import audit_batches
 
 @dataclass(frozen=True)
 class GameSplit:
@@ -86,6 +91,17 @@ def split_v1_by_game(dataset: DecisionDataset, seed: int = 42) -> GameSplit:
 
 ROOT = Path(__file__).resolve().parents[2]
 W12_MANIFEST = ROOT / "configs/w12_shards.json"
+# 各規模實驗共用相同的模型與訓練設定
+BC_CONFIG = {
+    "version": "bc_v2",
+    "device": "cuda",
+    "seed": 42,
+    "optimizer": "Adam",
+    "lr": 0.001,
+    "batch_size": 128,
+    "updates": 8000,
+    "sampling": "shuffle_without_replacement_each_pass",
+}
 
 
 def build_w12_split(manifest: Path, targets=(100_000, 1_000_000)) -> dict:
@@ -168,11 +184,7 @@ def _scan_w12(manifest: Path, targets, locations=None) -> dict:
     return {
         "teacher": W11_TEACHER,
         "shards": config["shards"],
-        "training_config": {
-            "version": "bc_v2", "device": "cuda", "seed": 42,
-            "optimizer": "Adam", "lr": 0.001, "batch_size": 128,
-            "updates": 8000, "sampling": "shuffle_without_replacement_each_pass",
-        },
+        "training_config": BC_CONFIG.copy(),
         "games": len(game_seeds),
         "records": len(seen),
         "val": {"wall_seeds": val, "records": sum(counts[s] for s in val)},
@@ -185,8 +197,8 @@ def _scan_w12(manifest: Path, targets, locations=None) -> dict:
 
 @dataclass(frozen=True)
 class TrainingSplit:
-    train: ShardDataset
-    val: ShardDataset
+    train: Dataset
+    val: Dataset
     source: dict
     config: dict
 
@@ -239,6 +251,69 @@ def load_w12_split(manifest: Path, group: str) -> TrainingSplit:
         config=plan["training_config"],
     )
 
+
+class _PackedSamples(Dataset):
+    def __init__(self):
+        self.rows = bytearray()
+        self.remaining = array("f")
+
+    def append(self, sample: TrainingSample) -> None:
+        # 牌數與座位以整數保存，剩餘牌比例保留 float32
+        counts = bytes(map(int, sample.features[:-1]))
+        if tuple(counts) != sample.features[:-1]:
+            raise ValueError("特徵格式已變更，無法無損儲存")
+
+        self.rows.extend(counts)
+        # 末欄先填 0，讀取時再填回另存的剩餘牌比例
+        self.rows.append(0)
+        self.rows.extend(sample.action_mask)
+        self.rows.append(sample.action_index)
+        self.remaining.append(sample.features[-1])
+
+    def __len__(self):
+        return len(self.remaining)
+
+    def __getitem__(self, i):
+        # 支援單筆與整批索引，減少逐筆建立張量的成本
+        row = torch.frombuffer(self.rows, dtype=torch.uint8).view(len(self), -1)[i]
+        features = row[..., :FEATURE_SIZE].float()
+        features[..., -1] = torch.frombuffer(self.remaining, dtype=torch.float32)[i]
+
+        return {
+            "features": features,
+            "action_mask": row[..., FEATURE_SIZE:-1].bool(),
+            "action_index": row[..., -1].long(),
+        }
+
+
+def load_w13_split(root: Path = ROOT) -> TrainingSplit:
+    parts = {"train": _PackedSamples(), "val": _PackedSamples()}
+
+    def collect(key, sample):
+        # 測試集保留至模型評測階段
+        if key != "test":
+            parts[key].append(sample)
+            if key == "train" and len(parts[key]) % 100_000 == 0:
+                print(f"已編碼 {len(parts[key]):,} 筆", flush=True)
+
+    # 全部分檔驗證通過後才允許訓練
+    audit = audit_batches(root, target=TARGET, on_sample=collect)
+    if not audit["ready"]:
+        raise ValueError(f"10m 訓練資料還差 {audit['missing']:,} 筆")
+
+    stats = audit["splits"]
+    source = {
+        "group": "10m",
+        "teacher": audit["teacher"],
+        "schema_version": SCHEMA_VERSION,
+        "shards": [audit["w11"]] + [
+            {"file": k, "sha256": v} for k, v in audit["shards"].items()
+        ],
+        "wall_seeds": {k: v["wall_seeds"] for k, v in stats.items()},
+        "split_samples": {k: v["records"] for k, v in stats.items()},
+        "teacher_ratio": stats["train"]["ratio"],
+    }
+    return TrainingSplit(parts["train"], parts["val"], source, BC_CONFIG.copy())
 
 if __name__ == "__main__":
     plan = build_w12_split(W12_MANIFEST)

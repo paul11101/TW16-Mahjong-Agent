@@ -63,17 +63,24 @@ def reserved_splits(config: dict) -> dict[int, str]:
     return split
 
 
-def _validated_rows(path: Path, lines: Iterable[bytes], digest) -> Iterator[dict]:
+def _validated_rows(path: Path, lines: Iterable[bytes], digest, on_sample=None) -> Iterator[dict]:
     for location, row in batch_rows(path, lines):
         try:
-            # W11 只有轉檔後的雜湊，其餘分檔已有原始雜湊，無須重建特徵。
-            if digest is None:
+            # 盤點時只重建 W11 樣本，訓練時共用同一次編碼
+            if digest is None and on_sample is None:
                 validate_decision(row, W11_TEACHER)
             else:
                 sample = record_to_sample(decode_record(row, W11_TEACHER))
-                digest.update(sample_line(sample))
+
+                if digest is not None:
+                    digest.update(sample_line(sample))
+
+                if on_sample is not None:
+                    on_sample(sample)
+
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError(f"{location} {error}") from error
+
         yield row
 
 
@@ -92,7 +99,7 @@ def _complete_games(rows: Iterator[dict]) -> Iterator[tuple[str, int, Counter[st
         yield game, seed, styles
 
 
-def audit_batches(root: Path, *, target: int) -> dict:
+def audit_batches(root: Path, *, target: int, on_sample=None) -> dict:
     data = root / "data"
     config = read_json(root / "configs/w12_shards.json")
     split = reserved_splits(config)
@@ -107,18 +114,29 @@ def audit_batches(root: Path, *, target: int) -> dict:
     games, seeds = set(), set()
     digest = sha256()
 
+    # 沿用 W12 的驗證與測試牌山，讓各組使用相同的評測資料
+    def route(sample):
+        on_sample(split.get(sample.wall_seed, "train"), sample)
+
     # 逐檔檢查終局，避免把兩個不完整分檔拼成一局。
     def collect(path: Path, item: dict | None = None) -> None:
         count = total = 0
         lines = path.open("rb") if item is None else verified_lines(path, item["sha256"])
         with closing(lines):
-            rows = _validated_rows(path, lines, digest if item is None else None)
+            rows = _validated_rows(
+                path, lines, digest if item is None else None,
+                route if on_sample is not None else None,
+            )
+
             for game, seed, styles in _complete_games(rows):
                 if game in games or seed in seeds or (item is not None and seed in split):
                     raise ValueError(f"局號或牌山衝突：{game}")
                 games.add(game)
                 seeds.add(seed)
                 part = stats[split.get(seed, "train")]
+                if on_sample is not None:
+                    part.setdefault("wall_seeds",[]).append(seed)
+
                 part["games"] += 1
                 part["styles"].update(styles)
                 count += 1
@@ -140,8 +158,16 @@ def audit_batches(root: Path, *, target: int) -> dict:
         part["records"] = counts.total()
         part["ratio"] = {k: round(v / part["records"], 6) for k, v in sorted(counts.items())}
     gap = max(0, target - stats["train"]["records"])
-    return {"teacher": W11_TEACHER, "splits": stats, "target": target, "missing": gap,
-            "ready": gap == 0, "shards": {k: r["sha256"] for k, (_, r) in sources.items()}}
+
+    return {
+        "teacher": W11_TEACHER,
+        "w11": config["shards"][0],
+        "splits": stats,
+        "target": target,
+        "missing": gap,
+        "ready": gap == 0,
+        "shards": {k: r["sha256"] for k, (_, r) in sources.items()},
+    }
 
 
 def main() -> None:
