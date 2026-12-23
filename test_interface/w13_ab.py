@@ -176,6 +176,10 @@ def play(folder, args):
            "--checkpoint", str(deployment(v)), "--policy", "model", "--auto-melds", "--hand-reuse",
            "--trace", "--template-workers", "4", "--log-dir", str(run), "--delay", str(args.delay),
            "--max-steps", str(args.max_steps)]
+    if getattr(args, "repeat_hover", False):
+        cmd.append("--repeat-hover")
+    if getattr(args, "multi_chi", False):
+        cmd.append("--multi-chi")
     if args.dealer is not None:
         cmd.extend(["--dealer", str(args.dealer)])
     if args.round_wind is not None:
@@ -358,6 +362,8 @@ def main(argv=None):
     commands.add_parser("restore").add_argument("dest", type=Path)
     start = commands.add_parser("play")
     start.add_argument("slot", type=int, nargs="?", choices=range(1, 5))
+    start.add_argument("--repeat-hover", action="store_true", help="恢復出牌第二下的重複懸停")
+    start.add_argument("--multi-chi", action="store_true", help="開放模型選擇多組吃牌，核對選單後單點")
     start.add_argument("--random-table", action="store_true", help="隨機對手，依 ABBA 自動選版，不計入正式配對")
     start.add_argument("--seat", choices=list("東南西北"))
     start.add_argument("--players", nargs=3, type=alias)

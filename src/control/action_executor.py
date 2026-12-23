@@ -143,6 +143,7 @@ def _guard_and_click(
     *,
     verification_roi: Roi | None = None,
     prefix: str = "",
+    recheck: bool = False,
 ) -> _Refusal | None:
     """前景檢查 -> 擷取基準幀 -> 點擊。全部通過回傳 None；被拒絕回傳 _Refusal（沒有點擊）。
 
@@ -161,6 +162,8 @@ def _guard_and_click(
         if not prepared:
             return _Refusal(ERR_CAPTURE_FAILED, f"{prefix}無法擷取畫面，已拒絕點擊", True)
 
+    if recheck and foreground_check is not None and not foreground_check():
+        return _Refusal(ERR_WINDOW_NOT_FOREGROUND, "選組前視窗或觀察狀態改變，已拒絕點擊", True)
     if not controller.click(*screen_point):
         interruption = getattr(controller, "last_interruption", None)
         if interruption is not None:
@@ -236,6 +239,7 @@ def execute_action(
     confirm_unstable: Callable[[], bool] | None = None,
     check_discard: Callable[[str], str | None] | None = None,
     pending: Any | None = None,
+    resolve_choice: Callable[[], PlannedClicks | None] | None = None,
 ) -> ActionOutcome:
     """執行一個動作的所有點擊，回傳 (回執, 點擊計畫)。計畫失敗時第二個值為 None。
 
@@ -272,7 +276,10 @@ def execute_action(
     # 1. 規劃座標
     try:
         plan = plan_fn()
+        if resolve_choice is not None and (len(plan.screen_points) != 1 or verifier is None):
+            raise ChoiceNotFoundError("動態選組合需要一個起始點和最終驗證器")
     except TileMappingError as exc:
+        plan = None
         error_code = mapping_error_code(exc)
         error_message = str(exc)
 
@@ -299,18 +306,21 @@ def execute_action(
 
     # 3. 安全檢查 + 依序點擊（每一步都檢查；有 verifier 時每一步都驗證；單步驟逾時可重試）
     total = len(plan.screen_points) if plan is not None else 0
+    if resolve_choice is not None and plan is not None:
+        total = 2  # 選單開啟後才能取得第二個座標，任一步失敗都不重送。
     retry_active = retry is not None and verifier is not None
     if plan is not None:
         # 兩步驟動作做到一半畫面可能停在選單中間，所以只有單一點擊的動作才會重試
         can_retry = retry_active and total == 1
 
-        for index, point in enumerate(plan.screen_points):
+        for index in range(total):
+            point = plan.screen_points[index]
             if index > 0 and verifier is None and step_delay > 0:
                 time.sleep(step_delay)
 
             refusal = _guard_and_click(
                 controller, verifier, foreground_check, point, plan.frame_points[index],
-                verification_roi=verification_roi,
+                verification_roi=verification_roi, recheck=resolve_choice is not None,
             )
             if refusal is not None:
                 partial_click = refusal.sent > 0
@@ -319,6 +329,29 @@ def execute_action(
                 break
 
             clicks_done += 1
+
+            if resolve_choice is not None and index == 0:
+                started = time.perf_counter()
+                try:
+                    expanded = resolve_choice()
+                except Exception as exc:
+                    # 第一下已送出，必須保留失敗回執並停止。
+                    expanded = None
+                    error_message = f"組合辨識失敗：{type(exc).__name__}: {exc}"
+                matched = (expanded is not None and len(expanded.screen_points) == 2
+                           and expanded.screen_points[:1] == plan.screen_points
+                           and expanded.frame_points[:1] == plan.frame_points
+                           and expanded.screen_points[0] != expanded.screen_points[1])
+                result = VerifyResult(matched, matched, (time.perf_counter() - started) * 1000,
+                                      0, float(matched), None if matched else ERR_CHOICE_NOT_FOUND)
+                record(result, "choice_menu", index)
+                step_results.append(result)
+                if not matched:
+                    error_code = ERR_CHOICE_NOT_FOUND
+                    error_message = error_message or "未確認指定組合，拒絕第二次點擊"
+                    break
+                plan = expanded
+                continue
 
             if verifier is None:
                 continue
@@ -456,6 +489,8 @@ def execute_action(
 
         # 回執 schema 不能加欄位，驗證細節與重試資訊放在事件 metadata
         metadata: dict[str, Any] = {}
+        if resolve_choice is not None and plan is not None:
+            metadata["choice_screen_points"] = [list(p) for p in plan.screen_points]
         if attempts:
             metadata["verification"] = attempts
         if retry_active:

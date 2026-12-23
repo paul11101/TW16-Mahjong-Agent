@@ -68,6 +68,13 @@ def frame_diff_ratio(
     if a.size == 0:
         return 0.0
 
+    if (a.dtype == b.dtype == np.uint8 and a.ndim == 3 and a.shape[2] == 3
+            and isinstance(pixel_threshold, int) and 0 <= pixel_threshold <= 255):
+        # 三個色頻都不超過原門檻才算相同。保留原 ROI、取樣位置及嚴格大於判斷。
+        import cv2
+        within = cv2.inRange(cv2.absdiff(a, b), (0, 0, 0), (pixel_threshold,) * 3)
+        return (within.size - cv2.countNonZero(within)) / within.size
+
     diff = np.abs(a.astype(np.int16) - b.astype(np.int16))
     if diff.ndim == 3:
         diff = diff.max(axis=2)

@@ -10,18 +10,26 @@ from tests.test_retry import FakeVerifier, ok
 from tests.test_vision_turns import build
 
 
-@pytest.mark.parametrize("case", ["end", "draw", "one", "animation", "empty", "late",
-                                  "interrupt", "focus", "error", "recovered", "wrong"])
-def test_discard_transition(case):
-    """重現二筒後 16、6、3、6、13 張。終局證據絕不回填出牌成功。"""
+CASES = ("end", "draw", "one", "animation", "empty", "late", "interrupt", "focus",
+         "error", "recovered", "wrong")
+
+
+@pytest.mark.parametrize("case,restored_count", [
+    *((case, restored) for case in CASES for restored in (False, True)),
+    ("turn", True), ("buttons", True),
+])
+def test_discard_transition(case, restored_count):
+    """重現第七批及第十四批的辨識張數。終局證據絕不回填出牌成功。"""
     hand = [18, 23, 23, 24, 25, 26, 26, 10, 13, 13, 15, 16, 28, 29, 30, 32, 31]
     good = [tile for tile in hand if tile != 10]
-    tail = [good[:6], good[:13]]
+    # 第十四批最後一幀恢復張數，歷史仍不足以確認牌面。
+    drop = [good[:7], good[:2]] if restored_count else [good[:6], good[:3]]
+    tail = [good[:6], good if restored_count else good[:13]]
     if case == "recovered":
         tail = [good, good]
     if case == "wrong":
         tail = [hand[1:], hand[1:]]
-    hands = iter([hand, good, good[:6], good[:3], *tail])
+    hands = iter([hand, good, *drop, *tail])
     runner, mouse, detector, _ = build([], confirm=False, policy=ScriptedPolicy("discard_10"),
                                        verifier=FakeVerifier([ok()]), verify_discard=True, defer_discard=True)
     runner.max_steps = 1
@@ -36,6 +44,11 @@ def test_discard_transition(case):
         """使用實際歷史及張數檢查，合成不同的辨識結果。"""
         cards = next(hands)
         state = seen(cards, turn=cards == hand)
+        if int(image[0, 0, 0]) == 5:
+            if case == "turn":
+                state["is_my_turn"] = True
+            elif case == "buttons":
+                state["action_buttons"] = [dict(name="btn_pass", bbox=(300, 40, 30, 20), confidence=.99)]
         state["verification"] = detector.verifier.update(state["hand_cards"])
         state["validity"] = detector.verifier.validate_state(state["hand_cards"])
         return state
@@ -75,6 +88,10 @@ def test_discard_transition(case):
     summary = runner.run()
     step, = runner.records
     assert len(mouse.clicks) == 1 and step.retry_count == 0
+    if case in ("turn", "buttons"):
+        assert not budgets and not summary.finished and summary.interventions == 1
+        assert not step.success and step.error == "DISCARD_UNCONFIRMED"
+        return
     if case in ("recovered", "wrong"):
         assert not budgets and step.success == (case == "recovered")
         return
@@ -83,4 +100,9 @@ def test_discard_transition(case):
     assert summary.failed == 1 and summary.completed == 0
     assert summary.finished == (case in ("end", "draw"))
     assert summary.interventions == int(not summary.finished)
-    assert [f["count"] for f in step.detail["frame_checks"]] == [16, 6, 3, 6, 13]
+    checks = step.detail["frame_checks"]
+    if restored_count:
+        assert [f["count"] for f in checks] == [16, 7, 2, 6, 16]
+        assert checks[-1]["reason"] == "unstable" and checks[-1]["stable"] is False
+    else:
+        assert [f["count"] for f in checks] == [16, 6, 3, 6, 13]

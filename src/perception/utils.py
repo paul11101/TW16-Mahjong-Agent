@@ -88,7 +88,11 @@ def match_templates_in_crop(image, roi_bbox, small_templates, orig_templates, ta
             return matches
 
         res = cv2.matchTemplate(small_crop_gray, small_template_gray, cv2.TM_CCOEFF_NORMED)
-        loc = np.where(res >= threshold)
+        # 多數模板沒有命中，空遮罩不必逐列建立座標。
+        hits = res >= threshold
+        if not hits.any():
+            return matches
+        loc = np.where(hits)
 
         orig_t_h, orig_t_w = orig_templates[name].shape[:2]
         scaled_w = int(orig_t_w * window_ratio)

@@ -70,6 +70,23 @@ class MouseController:
                 guard()
             options = {"duration": self.duration}
 
+        self._send_click(x, y, options)
+
+    def repeat_at_target(self, x, y, guard):
+        """同一次雙擊已完成首次懸停。游標若離開或無法查詢，沿用原來的移動與等待。"""
+        import pyautogui
+
+        guard()
+        position = getattr(pyautogui, "position", None)
+        if not callable(position) or tuple(position()) != (x, y):
+            return self.click_guarded(x, y, guard)
+        guard()
+        self._send_click(x, y, {})
+
+    def _send_click(self, x, y, options):
+        """兩下實體點擊共用原有計時及 PyAutoGUI 安全機制。"""
+        import pyautogui
+
         # 只記錄成功返回的實體呼叫。包含 PyAutoGUI 自身的等待，不代表遊戲接收時間。
         started = time.perf_counter()
         pyautogui.click(x=x, y=y, **options)
@@ -94,6 +111,7 @@ class RepeatClickMouse:
             raise ValueError("times 必須 >= 1")
         self._inner = inner
         self.times = times
+        self.reuse_hover = False
         self.gap = gap
         self._sleep = sleep
 
@@ -109,7 +127,11 @@ class RepeatClickMouse:
                 self._inner.click(x, y)
                 continue
             try:
-                guarded_click(self._inner, x, y, guard)
+                if (self.reuse_hover and self.times == 2 and i == 1
+                        and isinstance(self._inner, MouseController) and self._inner.hover_delay > 0):
+                    self._inner.repeat_at_target(x, y, guard)
+                else:
+                    guarded_click(self._inner, x, y, guard)
             except ClickInterrupted as exc:
                 exc.sent += i
                 raise

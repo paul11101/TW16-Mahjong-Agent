@@ -77,7 +77,7 @@ class MahjongDetector:
                 "bbox": (roi["left"] + left + dx, roi["top"] + top + dy, w, h)}
 
     def _match_buttons_direct(self, small_crop_gray, roi, tpl_gray_dict, tpl_orig_dict, keys,
-                              threshold, current_scale, *, pass_crop=None):
+                              threshold, current_scale, *, pass_crop=None, parallel=True):
         """直接對單次縮放的按鈕區域執行模板匹配，避免二次縮放造成特徵模糊。"""
         x, y = roi['left'], roi['top']
 
@@ -111,7 +111,7 @@ class MahjongDetector:
                 })
             return matches
 
-        raw_results = ordered_matches(match_button, keys, self.template_executor)
+        raw_results = ordered_matches(match_button, keys, self.template_executor if parallel else None)
         return nms_1d_x(raw_results, overlap_thresh=0.35)
 
     def _recheck_peng(self, buttons, gray, roi, height, scale):
@@ -141,10 +141,20 @@ class MahjongDetector:
                 hits[0]["margin"] = round(hits[0]["confidence"] - button["confidence"], 3)
                 buttons[i] = hits[0]
 
+    @staticmethod
+    def _smooth_background(crop):
+        """合併通道計算整張圖的標準差，避免大型 float64 暫存陣列。"""
+        if crop.dtype == np.uint8 and crop.ndim in (2, 3):
+            # 先展平每列的通道，不能平均三個通道的標準差。臨界值沿用原判斷。
+            deviation = cv2.meanStdDev(crop.reshape(crop.shape[0], -1))[1].item()
+            if abs(deviation - 15.) > 1e-7:
+                return deviation < 15.
+        return float(np.std(crop)) < 15.
+
     def _detect_buttons(self, image, roi, button_keys, current_scale):
         """比對原始與放大按鈕模板（單次精準縮放，先過濾無按鈕的純平滑牌桌背景）。"""
         crop = image[roi['top']:roi['top'] + roi['height'], roi['left']:roi['left'] + roi['width']]
-        if crop.size == 0 or float(np.std(crop)) < 15.0:
+        if crop.size == 0 or self._smooth_background(crop):
             return []
 
         small_crop = cv2.resize(crop, (0, 0), fx=current_scale, fy=current_scale, interpolation=cv2.INTER_AREA)
@@ -158,20 +168,32 @@ class MahjongDetector:
             self._recheck_peng(buttons, small_crop_gray, roi, image.shape[0], current_scale)
         matched = {b["name"] for b in buttons if b["confidence"] >= 0.75}
 
-        for name, thresh in [("btn_pass", 0.75), ("btn_chi", 0.7765), ("btn_gang", 0.85)]:
-            if name not in matched and name in self.enlarged_btn_templates:
-                larger = self._match_buttons_direct(
-                    small_crop_gray, roi, self.enlarged_btn_gray, self.enlarged_btn_templates,
-                    [name], thresh, current_scale, pass_crop=crop if name == "btn_pass" else None,
-                )
-                if name == "btn_gang":
-                    # 不讓放大槓模板覆蓋同位置已辨識的碰鈕。
-                    larger = [hit for hit in larger if not any(
-                        b["name"] == "btn_peng" and abs(hit["bbox"][0] - b["bbox"][0]) < b["bbox"][2] / 2
-                        for b in buttons
-                    )]
-                if larger:
-                    buttons = nms_1d_x([b for b in buttons if b["name"] != name] + larger)
+        pending = [(name, threshold) for name, threshold in (
+            ("btn_pass", 0.75), ("btn_chi", 0.7765), ("btn_gang", 0.85)
+        ) if name not in matched and name in self.enlarged_btn_templates]
+
+        def match_large(item):
+            """放大模板各自讀取同一張灰階圖，避免在工作執行緒內再提交任務。"""
+            name, threshold = item
+            larger = self._match_buttons_direct(
+                small_crop_gray, roi, self.enlarged_btn_gray, self.enlarged_btn_templates,
+                [name], threshold, current_scale, pass_crop=crop if name == "btn_pass" else None,
+                parallel=False,
+            )
+            return name, larger
+
+        # 比對可同時執行，碰槓排除及 NMS 必須依原順序逐一合併。
+        pool = self.template_executor
+        batches = pool.map(match_large, pending) if pool and len(pending) > 1 else map(match_large, pending)
+        for name, larger in batches:
+            if name == "btn_gang":
+                # 不讓放大槓模板覆蓋同位置已辨識的碰鈕。
+                larger = [hit for hit in larger if not any(
+                    b["name"] == "btn_peng" and abs(hit["bbox"][0] - b["bbox"][0]) < b["bbox"][2] / 2
+                    for b in buttons
+                )]
+            if larger:
+                buttons = nms_1d_x([b for b in buttons if b["name"] != name] + larger)
 
         return buttons
 
@@ -244,12 +266,18 @@ class MahjongDetector:
         button_keys = [k for k in self.templates if k.startswith('btn_')]
         return self._detect_buttons(image, self.control_roi(image, "buttons"), button_keys, current_scale)
 
+    def detect_native_buttons(self, image):
+        """原尺寸只補查按鈕。所有 btn_ 模板使用固定 base_scale，沿用已準備的模板。"""
+        if self.cached_scale is None:
+            self.prepare_controls(image)
+        scale = self.base_scale * (self.base_height / image.shape[0])
+        return self.detect_control_buttons(image, scale)
+
     def detect_controls(self, image):
         """辨識回合、動畫、結算及按鈕，供重拍確認沿用同一組模板。"""
         current_scale = self.prepare_controls(image)
         is_animating, active_animations = self.detect_control_animation(image, current_scale)
-        btn_scale = self.base_scale * (self.base_height / image.shape[0])
-        buttons = self.detect_control_buttons(image, btn_scale)
+        buttons = self.detect_native_buttons(image)
         kong_prompt = any(b["name"] == "btn_gang" and b["confidence"] >= 0.85
                           and not b.get("low_confidence") for b in buttons)
         is_my_turn, in_settlement = self.detect_turn_and_settlement(
@@ -264,6 +292,15 @@ class MahjongDetector:
         }
 
     def detect_full_state(self, image, scan_secondary_rois=False):
+        """完整辨識保留花牌與原有的次要區域選項。"""
+        return self._detect_state(image, scan_secondary_rois, scan_flowers=True)
+
+    def detect_discard_state(self, image):
+        """出牌確認只要求暗牌、控制區與驗證，未掃描的花牌不回報為零張。"""
+        return self._detect_state(image, False, scan_flowers=False)
+
+    def _detect_state(self, image, scan_secondary_rois, *, scan_flowers):
+        """兩種入口共用原始辨識順序，每張新幀只更新一次多幀驗證。"""
         start_time = time.time()
         if image is None:
             return {}
@@ -281,9 +318,10 @@ class MahjongDetector:
         }
 
         normal_card_keys = [k for k in self.templates.keys() if k.isdigit() and int(k) < 34]
-        flower_card_keys = [k for k in self.templates.keys() if (k.isdigit() and 34 <= int(k) < 42) or str(k).startswith(('34', '35', '36', '37', '38', '39', '40', '41'))]
         hand_cards = match_templates_in_crop(image, ROI['hand'], self.small_templates_gray, self.templates, normal_card_keys, self.default_threshold, current_scale, executor=self.template_executor)
-        flower_cards = match_templates_in_crop(image, ROI['flower'], self.small_templates_gray, self.templates, flower_card_keys, self.default_threshold, current_scale, executor=self.template_executor)
+        if scan_flowers:
+            flower_card_keys = [k for k in self.templates.keys() if (k.isdigit() and 34 <= int(k) < 42) or str(k).startswith(('34', '35', '36', '37', '38', '39', '40', '41'))]
+            flower_cards = match_templates_in_crop(image, ROI['flower'], self.small_templates_gray, self.templates, flower_card_keys, self.default_threshold, current_scale, executor=self.template_executor)
 
         verification = self.verifier.update(hand_cards)
         validity = self.verifier.validate_state(hand_cards, in_settlement=controls['in_settlement'])
@@ -296,7 +334,7 @@ class MahjongDetector:
         cost_time = (time.time() - start_time) * 1000
         return {
             'hand_cards': hand_cards,
-            'flower_cards': flower_cards,
+            **({'flower_cards': flower_cards} if scan_flowers else {}),
             'river_cards': river_cards,
             'melds': melds,
             **controls,

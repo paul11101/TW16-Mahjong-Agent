@@ -330,6 +330,7 @@ class DetectorVision:
         self.hand_reuse = False
         self.reuse_discard_controls = False  # 只供已知控制區配置的真人桌入口使用
         self.discard_window = None
+        self.discard_only = False  # 由真人桌確認未要求花牌資料時啟用。
         self.pass_read_reason = None
         self.hand_shadow = None  # 由正式入口選擇性啟用；不改變辨識流程
         self.shadow_buffer = None  # 只有待核對的單次觀察期間才保存輸入
@@ -372,9 +373,13 @@ class DetectorVision:
             kinds = {button_action(b.get("name", "")) for b in buttons}
             native = getattr(self.detector, "detect_controls", None)
             if native and "kong" not in kinds and (state.get("is_my_turn") or kinds.intersection({"pong", "pass"})):
+                # 原尺寸僅消費按鈕，回合、結算和動畫仍取同一幀的完整正規化結果。
+                buttons_only = getattr(self.detector, "detect_native_buttons", None)
+                native_buttons = (buttons_only(frame) if callable(buttons_only)
+                                  else native(frame).get("action_buttons", ()))
                 extra = [
                     {**b, "bbox": _scaled_bbox(b["bbox"], 1 / back)}
-                    for b in native(frame).get("action_buttons", ())
+                    for b in native_buttons
                     if button_action(b.get("name", "")) == "kong" and "bbox" in b
                 ]
                 if extra:
@@ -543,6 +548,11 @@ class DetectorVision:
         state = detect_controls(image)
         if _is_round_over(state) or state.get("is_my_turn"):
             self.pass_read_reason = "round_over" if _is_round_over(state) else "my_turn"
+            # 只有回合燈、提示消失及無轉場同時成立，才值得再核對摸牌。
+            if (self.pass_read_reason == "my_turn" and state.get("is_my_turn") is True
+                    and state.get("in_settlement") is False and state.get("is_animating") is False
+                    and not state.get("active_animations") and state.get("action_buttons") == []):
+                self.pass_read_reason = "draw_pending"
             return None
         if state.get("is_animating"):
             self.pass_read_reason = "animation"
@@ -590,7 +600,15 @@ class DetectorVision:
                 path = "row_controls" if info.get("controls") == "full_hit" else "row"
                 window.frame_checks.append({**_frame_check(state, path, started), **info})
                 return state, False
-        state = self.detect(frame)
+        # 僅在出牌核對視窗內省略獨立的花牌搜尋。動作提示、終局與牌差仍須讀取新幀。
+        read_discard = getattr(self.detector, "detect_discard_state", None)
+        if (window is not None and confirmed is None and self.discard_only and not self.scan_buttons
+                and self.shadow_buffer is None and callable(read_discard)):
+            image, back = normalize_frame(frame, self.base_height)
+            state = self._finish_detection(frame, image, back, read_discard(image) or {}, False)
+            info["flower_scan"] = False
+        else:
+            state = self.detect(frame)
         if window is not None and confirmed is None:
             window.frame_checks.append({**_frame_check(state, "full", started), **info})
             window.previous_row = ConfirmedMeldFrame(frame.copy(), state, self.last_back, window.check.minimum)

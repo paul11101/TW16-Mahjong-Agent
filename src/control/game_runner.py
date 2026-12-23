@@ -162,6 +162,7 @@ class GameRunner:
         observe_failure_probe: Callable[[], bool] | None = None,
         discard_end_probe: Callable[[float], bool] | None = None,
         click_spans: list[tuple[float, float]] | None = None,
+        paced_poll: Callable[[], bool] | None = None,
     ) -> None:
         if max_step_attempts < 1 or max_steps < 1 or max_observe_failures < 1:
             raise ValueError("max_step_attempts / max_steps / max_observe_failures 至少為 1")
@@ -189,6 +190,7 @@ class GameRunner:
         self.observe_failure_probe = observe_failure_probe
         self.discard_end_probe = discard_end_probe
         self.click_spans = click_spans
+        self.paced_poll = paced_poll
 
         self.records: list[StepRecord] = []
         self.error_counts: Counter[str] = Counter()
@@ -398,6 +400,21 @@ class GameRunner:
                 and last.get("reason") in ("invalid", "unstable")
                 and all(0 < f.get("count", 0) <= expected - 2 for f in (drop, last)))
 
+    @staticmethod
+    def _short_transition(pending, snap):
+        """補拍兩次都缺牌，末幀雖穩定卻仍屬過場，只允許查結算。"""
+        if (snap is None or snap.phase != PHASE_WAITING or not snap.detail.get("transient")
+                or snap.detail.get("meld_hand_reused") or snap.detail.get("buttons")
+                or snap.detail.get("is_my_turn") is not False or (snap.data or {}).get("is_animating")
+                or (snap.data or {}).get("action_buttons") or len(pending.frame_checks) != 5):
+            return False
+        previous, last = pending.frame_checks[-2:]
+        count = last.get("count", 0)
+        return (previous.get("reason") in ("invalid", "unstable")
+                and last.get("reason") == "observed" and last.get("stable") is True
+                and 0 < count <= len(pending.check.before) - 3
+                and previous.get("count") == count == snap.detail.get("hand_count"))
+
     def _settle_discard(self, record, result):
         """在正常觀察中結清上一個動作；成功的快照直接交回主迴圈，不再抓第二張。"""
         pending = result.pending
@@ -532,18 +549,39 @@ class GameRunner:
                          turn_ms=record.turn_ms + (time.perf_counter() - start) * 1000)
         # 只有同一觀察代次才准重用，後續正常的重拍與點擊守衛照舊。
         ready = None if error else (snap, pending.check.guard, ready_at)
-        # 只有五幀都無可用快照且兩次補拍仍缺牌，才可能是攤牌過場。
+        # 過場快照會清零 failures。即使局部牌面已穩定，也須以新幀確認終局。
         # 結算只決定是否收尾，不能改寫已發布的失敗回執。
         end_deadline = None
-        if (recovery and failures == 5 and error == ERR_DISCARD_UNCONFIRMED
-                and pending.suspect is None and all(
-                    f.get("reason") in ("invalid", "unstable")
-                    and 0 <= f.get("count", -1) < len(pending.check.before) - 1
-                    for f in pending.frame_checks[-2:])):
-            end_deadline = deadline
+        if (recovery and pending.frames == 5 and error == ERR_DISCARD_UNCONFIRMED
+                and pending.suspect is None):
+            missing = failures == 5 and all(
+                f.get("reason") in ("invalid", "unstable")
+                and 0 <= f.get("count", -1) < len(pending.check.before) - 1
+                for f in pending.frame_checks[-2:])
+            # 攤牌後末幀可能又數到完整張數，但牌面尚未穩定。只開放唯讀終局補查。
+            previous, last = pending.frame_checks[-2:]
+            expected = len(pending.check.before) - 1
+            state = pending.previous_row.state if pending.previous_row is not None else {}
+            restored = (failures == 5 and previous.get("reason") in ("invalid", "unstable")
+                        and 0 <= previous.get("count", -1) < expected
+                        and last.get("path") == "full" and last.get("count") == expected
+                        and last.get("reason") == "unstable" and last.get("stable") is False
+                        and state.get("is_my_turn") is False and not state.get("action_buttons"))
+            if restored:
+                self._log("discard_end_candidate", step=record.index, reason="count_restored_unstable",
+                          counts=[f.get("count") for f in pending.frame_checks])
+            if missing or restored or self._short_transition(pending, snap):
+                end_deadline = deadline
         return record, result, ready, terminal, end_deadline
 
     # ------------------------------------------------------------ 主流程
+
+    def _wait_poll(self, started):
+        """僅新鮮等待畫面或首幀待穩定時，將辨識時間算入輪詢週期。"""
+        delay = self.poll_interval
+        if started is not None and self.paced_poll() and self._observe_failures <= 1:
+            delay = max(min(delay, 0.03), delay - (self._clock() - started))
+        self._sleep(delay)
 
     def run(self) -> GameRunSummary:
         started = self._clock()
@@ -568,6 +606,7 @@ class GameRunner:
                 if self._acted is not None:
                     self._acted.at = self._clock()
                 self._idle_since = None
+            poll_started = None
             if ready is not None:
                 snap, guard, ready_at = ready
                 ready = None
@@ -575,6 +614,8 @@ class GameRunner:
                     continue
             else:
                 self.controller.begin_observation()
+                if self.paced_poll is not None:
+                    poll_started = self._clock()
                 snap = self._safe_observe()
                 ready_at = time.perf_counter()
             if not self.controller.observation_current:
@@ -598,7 +639,7 @@ class GameRunner:
                             break
                     self._pause_for_human(ERR_OBSERVE_FAILED)
                 else:
-                    self._sleep(self.poll_interval)
+                    self._wait_poll(poll_started)
                 continue
             self._observe_failures = 0
             if snap.detail.get("startup_timeout"):
@@ -622,7 +663,7 @@ class GameRunner:
                     self._idle_since = None
                     self._pause_for_human(ERR_IDLE_TIMEOUT)
                     continue
-                self._sleep(self.poll_interval)
+                self._wait_poll(poll_started)
                 continue
             self._idle_since = None
 
@@ -663,6 +704,13 @@ class GameRunner:
                     post_click_ms=round((time.perf_counter() - last) * 1000, 2),
                     physical_calls=len(self.click_spans),
                 )
+                if (record.action_id or "").startswith("discard_") and "turn_observe_ms" in record.detail:
+                    timing["signal_to_click_ms"] = round(
+                        record.detail["turn_observe_ms"] + timing["ready_to_click_ms"], 2)
+                    for key in ("turn_observe_ms", "turn_frames", "turn_detect_ms", "turn_gap_ms",
+                                "turn_capture_ms", "turn_prepare_ms"):
+                        if key in record.detail:
+                            timing[key] = record.detail[key]
                 record.detail.update(timing)
                 self._log("click_timing", step=record.index, action_id=record.action_id, **timing)
             self.records.append(record)

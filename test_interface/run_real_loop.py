@@ -35,7 +35,7 @@ from src.control.errors import ERR_ACTION_TIMEOUT
 from src.control.event_log import log_info
 from src.control.game_profile import ITAIWANMJ16, DesktopWinds, add_desktop_wind_args
 from src.control.draw_banner import DrawBanner
-from src.control.game_runner import GameRunner, PHASE_REACTION
+from src.control.game_runner import GameRunner, PHASE_MY_TURN, PHASE_REACTION, PHASE_WAITING
 from src.control.util import p95
 from src.control.hotkeys import DEFAULT_BINDINGS, HotkeyWatcher
 from src.control.hand_shadow import HandShadow
@@ -86,6 +86,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--move-duration", type=float, default=0.0)
     parser.add_argument("--clicks", type=int, default=ITAIWANMJ16.discard_clicks, choices=(1, 2))
     parser.add_argument("--click-gap", type=float, default=0.25)
+    parser.add_argument("--repeat-hover", action="store_true", help="雙擊同一張牌時第二下也重新移動並懸停")
     parser.add_argument("--hover-delay", type=float, default=0.15,
                         help="移動到牌上後，等幾秒讓遊戲收到 hover 再點擊（0 = 不等）")
     parser.add_argument("--no-confirm", action="store_true", help="不做第二次辨識確認（較快、較不保險）")
@@ -95,6 +96,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--auto-melds", action="store_true",
         help="依策略自動吃、碰、槓（單一組合，從自己尚未副露時啟動，槓鈕須確認可點）",
     )
+    parser.add_argument("--multi-chi", action="store_true",
+                        help="搭配 --auto-melds 與重拍，核對多組吃牌選單（不適用於經驗收集）")
     parser.add_argument("--refresh-attempts", type=int, default=3)
     parser.add_argument("--max-steps", type=int, default=40, help="最多執行幾次動作（含反應）")
     parser.add_argument("--poll", type=float, default=0.3, help="觀察間隔秒數")
@@ -207,6 +210,66 @@ def discard_cache_summary(records):
             f"手牌未沿用原因 {dict(reasons)}")
 
 
+class _TurnTiming:
+    """只量連續拍到我方提示的影格，不推測遊戲倒數開始時間。"""
+
+    def __init__(self, controller, clock=time.perf_counter):
+        self.controller = controller
+        self.clock = clock
+        self.first = None
+        self.paced = False
+
+    def capture(self):
+        """記錄擷取區間，沿用既有擷取次數。"""
+        self.start = self.clock()
+        frame = self.controller.capture()
+        if frame is not None:
+            self.captured = self.clock()
+        return frame
+
+    def observe(self, observer):
+        """只採計本次擷取的辨識結果，暫停、漏幀或失去提示即切斷。"""
+        self.paced = False
+        self.captured = None
+        generation = self.controller.pause_count
+        previous = observer.vision.last_state
+        first, self.first = self.first, None
+        snap = observer.snapshot()
+        end = self.clock()
+        state = observer.vision.last_state
+        if (self.captured is None or not state or state is previous
+                or generation != self.controller.pause_count or not self.controller.observation_current):
+            return snap
+        signal = bool(state.get("is_my_turn"))
+        valid = state.get("validity") or {}
+        unstable = (state.get("verification") or {}).get("is_stable") is False
+        waiting = snap is not None and snap.phase == PHASE_WAITING
+        if not state.get("is_animating") and not valid.get("need_recap") and valid.get("is_valid") is not False:
+            self.paced = ((waiting and not snap.detail.get("transient"))
+                          or (signal and unstable and (snap is None or waiting)))
+        if not signal or (snap is not None and snap.phase not in (PHASE_MY_TURN, PHASE_WAITING)):
+            return snap
+        if first is None or self.generation != generation:
+            first = self.captured
+            self.generation = generation
+            self.frames = 0
+            self.detect = self.capture_time = 0.0
+        else:
+            self.capture_time += self.captured - self.start
+        self.frames += 1
+        self.detect += end - self.captured
+        if snap is None or waiting:
+            self.first = first
+        else:
+            # 起點為首張提示幀擷取完成，故只計入後續重拍的擷取時間。
+            elapsed = end - first
+            snap.detail.update(turn_frames=self.frames, turn_observe_ms=round(elapsed * 1000, 2),
+                               turn_detect_ms=round(self.detect * 1000, 2),
+                               turn_capture_ms=round(self.capture_time * 1000, 2),
+                               turn_gap_ms=round((elapsed - self.detect - self.capture_time) * 1000, 2))
+        return snap
+
+
 def main() -> int:
     main_start = time.perf_counter()
     parser = build_parser()
@@ -247,6 +310,7 @@ def main() -> int:
         scan_record_targets=args.record_round,
     )
     vision.hand_reuse = args.hand_reuse
+    vision.discard_only = args.hand_reuse and not args.record_round and not args.hand_shadow
     vision.reuse_discard_controls = args.hand_reuse
     if args.hand_shadow:
         vision.hand_shadow = HandShadow()
@@ -268,15 +332,19 @@ def main() -> int:
           f"策略載入與暖機 {startup['policy']}、視窗 {startup['window']}、"
           f"視覺初始化 {startup['vision']}、滑鼠 {startup['mouse']}", flush=True)
     repeat_mouse = RepeatClickMouse(raw_mouse, args.clicks, gap=args.click_gap)
+    repeat_mouse.reuse_hover = not args.repeat_hover
     mouse = CountingMouse(repeat_mouse)
 
     pool = ThreadPoolExecutor(max_workers=args.template_workers) if args.template_workers > 1 else nullcontext()
     writer = ThreadPoolExecutor(max_workers=1) if args.hand_reuse else nullcontext()
-    with pool as executor, AppLogger(log_dir=args.log_dir, game_id=game_id) as logger, writer as images:
+    # 只有支援生命週期管理的擷取器才保留資源，退出或發生例外時都會釋放。
+    capture_scope = getattr(session.capturer, "reuse_backend", nullcontext)
+    with pool as executor, AppLogger(log_dir=args.log_dir, game_id=game_id) as logger, writer as images, capture_scope():
         if executor is not None:
             vision.detector.template_executor = executor
         ids = EventIds()
         log_info(logger, ids.next, game_id, "vision_settings", template_workers=args.template_workers,
+                 discard_only=vision.discard_only,
                  startup_ms=startup, model_startup_ms=model_startup,
                  hand_reuse=args.hand_reuse, fast_meld=args.fast_meld, hand_shadow=args.hand_shadow)
         with controller_session(args, game_id, session, logger=logger, mouse=mouse) as (
@@ -286,12 +354,13 @@ def main() -> int:
             mapper = TileMapper(frame_size=(session.width, session.height))
             guard = StateGuard(controller, game_id=game_id, next_event_id=ids.next, logger=logger)
             last_observed_frame = None
+            turn_timing = _TurnTiming(controller)
 
             def capture_for_observation():
                 """保留最近一次辨識的原始畫面，供逾時前後比對。"""
                 nonlocal last_observed_frame
                 last_observed_frame = None  # 擷取例外時不可誤存上一張
-                last_observed_frame = controller.capture()
+                last_observed_frame = turn_timing.capture()
                 return last_observed_frame
 
             def game_over_after_action():
@@ -397,9 +466,9 @@ def main() -> int:
                 """只暫存連續失敗的原始影像，正常觀察不額外擷取或寫檔。"""
                 if vision.discard_window is not None:
                     # 待核對棄牌有獨立守衛及診斷，不列入主迴圈的連續失敗。
-                    return observer.snapshot()
+                    return turn_timing.observe(observer)
                 try:
-                    snap = observer.snapshot()
+                    snap = turn_timing.observe(observer)
                 except Exception as exc:
                     failures.append((None, dict(reason="exception", error=type(exc).__name__)))
                     raise
@@ -476,7 +545,7 @@ def main() -> int:
                 refresh_attempts=args.refresh_attempts,
                 click_reactions=not args.no_react,
                 record_round=args.record_round,
-                own_melds=own_melds,
+                own_melds=own_melds, multi_chi=getattr(args, "multi_chi", False),
                 single_click=lambda: single_button_click(repeat_mouse),
                 debug_dir=args.log_dir, queue_image=queue_image if images is not None else None,
                 discard_frame_unchanged=discard_frame_unchanged,
@@ -538,6 +607,7 @@ def main() -> int:
                 discard_end_probe=probe_failures,
                 logger=logger, next_event_id=ids.next, record_path=record_path,
                 poll_interval=args.poll, advance_timeout=args.advance_timeout,
+                paced_poll=lambda: turn_timing.paced,
                 idle_timeout=args.idle_timeout or None, pause_timeout=args.pause_timeout,
                 max_steps=args.max_steps, on_pause=on_pause,
                 strategy_version=getattr(policy, "strategy_version", None),
@@ -565,7 +635,7 @@ def main() -> int:
     print(f"牌局：finished={s.finished} reason={s.reason} 耗時 {s.duration_s:.1f}s")
     print(f"動作：完成 {s.completed}、略過 {s.skipped}、失敗 {s.failed}、人工介入 {s.interventions}")
     print(f"UI 動作 {s.ui_actions} 次，成功 {s.ui_success}（{rate}），畫面驗證通過 {s.verified_actions}")
-    print(f"點擊動作 {s.physical_clicks} 次（出牌 {args.clicks} 下、反應 1 下），多餘動作 {s.extra_clicks} 次")
+    print(f"點擊動作 {s.physical_clicks} 次（出牌 {args.clicks} 下、反應每個按鈕 1 下），多餘動作 {s.extra_clicks} 次")
     if s.error_codes:
         print(f"錯誤碼：{s.error_codes}")
     if s.latencies_ms:
@@ -582,6 +652,23 @@ def main() -> int:
                 values = [row[key] for row in samples]
                 parts.append(f"{name} {sum(values)/len(values):.0f}/{p95(values):.0f}")
             print(f"{label}分段 平均/p95(ms)（{len(samples)} 筆）" + "、".join(parts))
+    signals = [r.detail for r in runner.records if "signal_to_click_ms" in r.detail]
+    if signals:
+        parts = []
+        for key, label in (("signal_to_click_ms", "首次拍到提示至首點"), ("turn_observe_ms", "提示至就緒"),
+                           ("turn_detect_ms", "辨識與判定"), ("turn_capture_ms", "後續擷取"),
+                           ("turn_gap_ms", "幀間等待與其他"), ("turn_prepare_ms", "就緒後出牌準備")):
+            values = [row[key] for row in signals if key in row]
+            if values:
+                parts.append(f"{label} {sum(values)/len(values):.0f}/{p95(values):.0f}（{len(values)} 筆）")
+        print("出牌首點 平均/p95(ms) " + "、".join(parts))
+    if args.hand_reuse:
+        checks = [f for step in runner.records for f in step.detail.get("frame_checks", ())
+                  if f.get("flower_scan") is False and "ms" in f]
+        if checks:
+            times = [f["ms"] for f in checks]
+            print(f"出牌核對未掃花牌 {len(times)} 幀，辨識平均/p95(ms) "
+                  f"{sum(times)/len(times):.0f}/{p95(times):.0f}")
     if args.hand_reuse and (cache_summary := discard_cache_summary(runner.records)):
         print(cache_summary)
     print(f"JSONL：{args.log_dir}/{game_id}.jsonl")

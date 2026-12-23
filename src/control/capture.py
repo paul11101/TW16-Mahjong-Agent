@@ -11,6 +11,7 @@ B2：實測整個視窗約 75ms、只抓 300x300 約 8ms，所以新增 grab_roi
 
 from __future__ import annotations
 
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -56,7 +57,8 @@ def _mss_grab(region: CaptureRegion | None, monitor: int) -> np.ndarray:
 
     with factory() as sct:
         target = region.as_mss() if region is not None else sct.monitors[monitor]
-        return np.array(sct.grab(target))
+        # MSS 的 BGRA 交由下方一次轉成獨立的 BGR 陣列。
+        return np.asarray(sct.grab(target))
 
 
 def _to_bgr(frame: np.ndarray) -> np.ndarray:
@@ -64,6 +66,10 @@ def _to_bgr(frame: np.ndarray) -> np.ndarray:
         raise ValueError(f"unexpected frame shape: {frame.shape}")
 
     # mss 回傳 BGRA，去掉 alpha 後與 cv2.imread 的 BGR 格式一致
+    if frame.shape[2] == 4 and frame.dtype == np.uint8:
+        # 切片會留下 4 位元組的像素步距，後續每次交給 OpenCV 都要重排整張圖。
+        import cv2
+        return cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
     return frame[:, :, :3]
 
 
@@ -80,6 +86,36 @@ class ScreenCapture:
         self.region = region
         self.monitor = monitor
         self._grab_fn = grab_fn or (lambda r: _mss_grab(r, self.monitor))
+        self._default_backend = grab_fn is None
+
+    @contextmanager
+    def reuse_backend(self):
+        """一局內保留全窗、局部各一個 MSS 擷取器。每次仍依當下座標讀新畫面。"""
+        if not self._default_backend:
+            yield
+            return
+        import mss
+        import threading
+
+        owner = threading.get_ident()
+        original = self._grab_fn
+        sessions = {}
+        with ExitStack() as stack:
+            def grab(region):
+                """不同執行緒不共用原生資源，局部擷取不擠掉全窗的影像緩衝區。"""
+                if threading.get_ident() != owner or region is None:
+                    return original(region)
+                full = region == self.region
+                if full not in sessions:
+                    factory = getattr(mss, "MSS", None) or mss.mss
+                    sessions[full] = stack.enter_context(factory())
+                return np.asarray(sessions[full].grab(region.as_mss()))
+
+            self._grab_fn = grab
+            try:
+                yield
+            finally:
+                self._grab_fn = original
 
     def grab(self) -> np.ndarray:
         """擷取一張畫面，回傳 BGR、shape 為 (高, 寬, 3) 的 numpy 陣列。"""

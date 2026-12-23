@@ -40,6 +40,7 @@ from src.control.vision_adapter import (
     MIN_MELD_BUTTON_CONFIDENCE,
     boxes_from_buttons,
     boxes_from_cards,
+    discard_hand_rows,
     button_action,
     needs_recapture,
 )
@@ -48,6 +49,7 @@ from src.control.vision_melds import (
     ExpectedMeld,
     MeldVerifier,
     choose_single_meld,
+    response_options,
     read_meld_prompt,
 )
 from src.rules.game_state import Meld
@@ -104,12 +106,17 @@ def make_vision_turns(
     reaction_frame_fn: Callable[[], Any] | None = None,
     single_click: Callable | None = None,
     record_round: bool = False,
+    multi_chi: bool = False,
     queue_image=None,
 ) -> dict[str, Callable[[Snapshot], TurnResult]]:
     """回傳 GameRunner 的 turn_fns。"""
     policy = policy or ActionPolicy(include_candidate_scores=False)
     shared: dict[str, Any] = {"last_win": None, "shots": 0, "unconfirmed_meld": False}
     region_guard = getattr(verifier, "region_guard", None)
+    templates = getattr(getattr(vision, "detector", None), "templates", {})
+    allow_choices = (multi_chi and confirm and not record_round and own_melds is not None
+                     and foreground_check is not None and discard_region_guard is not None
+                     and all(str(i) in templates for i in range(34)))
     handle_kong = own_melds is not None and click_reactions and single_click is not None
 
     def unclear_kong(reason):
@@ -214,6 +221,7 @@ def make_vision_turns(
                     return None  # 重辨識後若已換人，手牌相同也不能出牌。
                 return confirmed
 
+            prep_started = time.perf_counter()
             prepared = prepare_turn(
                 controller, guard, mapper, controller.capture, confirm_boxes, tiles,
                 game_id=game_id, next_event_id=ids.next, logger=logger,
@@ -221,6 +229,8 @@ def make_vision_turns(
                 max_attempts=refresh_attempts, retry_delay=retry_delay,
                 context={"phase": snap.phase}, sleep=sleep,
             )
+            if "turn_observe_ms" in snap.detail:
+                snap.detail["turn_prepare_ms"] = round((time.perf_counter() - prep_started) * 1000, 2)
             if trace_discard_reuse:
                 if may_reuse and prepared.refresh.error == ERR_CAPTURE_FAILED:
                     reuse_blocked_by = "fresh_capture_missing"
@@ -434,7 +444,7 @@ def make_vision_turns(
                 if prompt is not None:
                     decision = choose_single_meld(
                         prompt, visible_melds, own_melds, policy, game_id, seat, desktop_winds=desktop_winds,
-                        confirmed_kong=allow_kong,
+                        confirmed_kong=allow_kong, multi_chi=allow_choices,
                     )
                     if decision is not None and (decision.action.action != ActionType.PASS or chosen):
                         return decision, prompt
@@ -623,6 +633,41 @@ def make_vision_turns(
             plan = plan_reaction_click(decision, button_mapper, region)
             return PlannedClicks(plan.frame_points, plan.screen_points, detail=plan)
 
+        options = ()
+        if allow_choices and action.action == ActionType.CHI:
+            options = tuple(a for a in response_options(prompt, seat) if a.action == ActionType.CHI)
+            if len(options) > 1 and any(
+                (state.get("reaction_target") or {}).get("confidence", 0) < .72
+                or state.get("active_animations") or state.get("is_my_turn") is not False
+                or any(b.get("low_confidence") for b in state.get("action_buttons", ()))
+                for state in (snap.data, data)
+            ):
+                return TurnResult(legal_count=0, skipped=True)
+
+        def resolve_menu():
+            """點吃後在兩張新幀核對整份選單，不能沿用開啟前的座標。"""
+            from src.control.chi_menu import menu_choices
+
+            previous = None
+            started = clock()
+            for poll in range(1, 7):
+                if not pass_current() or clock() - started > 1.6:
+                    return None
+                current = controller.capture()
+                if current is None or current.shape != frame.shape or not pass_current():
+                    return None
+                choices = menu_choices(current, templates, prompt.tile, options)
+                log_info(logger, ids.next, game_id, "vision_chi_menu", decision_id=decision_id,
+                         poll=poll, selected=action.id, choices=[box.choice_id for box in choices])
+                if choices and choices == previous and pass_current() and clock() - started <= 1.6:
+                    button_mapper.update(boxes, choices)
+                    plan = plan_reaction_click(decision, button_mapper, region, legal_actions=options)
+                    return PlannedClicks(plan.frame_points, plan.screen_points, detail=plan)
+                previous = choices
+                if poll < 6:
+                    sleep(.045)
+            return None
+
         confirmed_prompt = None
 
         generation = controller.pause_count
@@ -633,6 +678,34 @@ def make_vision_turns(
                     and (foreground_check is None or foreground_check())
                     and (region_guard is None or region_guard())
                     and (discard_region_guard is None or discard_region_guard()))
+
+        def pass_draw_confirmed(fresh):
+            """過牌前兩次手牌一致，回合燈亮後的新幀須只在最右多一張。"""
+            minimum = max(.6, min_confidence)
+            count = 16 - 3 * len(own_melds or ())
+
+            def row(state, back, size):
+                """只採用有效且由左至右排列的完整牌列。"""
+                cards = state.get("hand_cards") or ()
+                boxes = boxes_from_cards(cards, back, margin_as_low=vision.margin_as_low)
+                valid = state.get("validity") or {}
+                if (len(cards) == len(boxes) == size and valid.get("is_valid") is True
+                        and not valid.get("need_recap") and discard_hand_rows(boxes, frame.shape)
+                        and all(0 <= b.tile < 34 and b.confidence >= minimum for b in boxes)
+                        and all(a.x < b.x for a, b in zip(boxes, boxes[1:]))):
+                    return tuple(b.tile for b in boxes)
+                return None
+
+            before = row(data, vision.last_back, count)
+            if (not before or row(snap.data, vision.last_back, count) != before
+                    or (data.get("verification") or {}).get("is_stable") is not True):
+                return False
+            state = vision.detect(fresh)
+            after = row(state, vision.last_back, count + 1)
+            # 新摸牌會改變歷史穩定標記。此處僅確認舊提示結束，下一步仍由主迴圈重拍。
+            return bool(after and after[:-1] == before and trusted_turn(state)
+                        and state.get("in_settlement") is False and not state.get("active_animations")
+                        and state.get("action_buttons") == [] and Counter(after)[after[-1]] <= 4)
 
         def pass_prompt_advanced(*, unstable=False) -> bool:
             """確認舊提示已結束，而且下一輪觀察能分辨新的提示。"""
@@ -656,20 +729,23 @@ def make_vision_turns(
             observed_actions = set(snap.detail.get("buttons") or old_actions)
             observed_target = snap.detail.get("reaction_target")
             # 逾時已有 grace。只有按過後 ROI 仍在變動才多給一次新幀，絕不重點。
+            check_draw = False
             for poll in range(1, 3 if unstable else 2):
                 if not pass_current():
                     return False
                 current_frame = controller.capture()
                 if current_frame is None or current_frame.shape != frame.shape or not pass_current():
                     return False
-                observation = vision.read_pass_prompt(current_frame)
+                observation = None if check_draw else vision.read_pass_prompt(current_frame)
                 if not pass_current():
                     return False
                 current = pass_prompt_signature(*observation, strict=unstable) if observation else None
                 reason = getattr(vision, "pass_read_reason", None) or "unidentified"
                 new_tile = new_player = None
                 new_actions = set()
-                if current is not None:
+                if check_draw:
+                    reason = "draw_confirmed" if pass_draw_confirmed(current_frame) else "draw_unconfirmed"
+                elif current is not None:
                     (new_tile, new_player), new_actions = current
                     target_changed = observed_target is not None and (
                         observed_target["tile"], observed_target["player_id"]
@@ -705,6 +781,11 @@ def make_vision_turns(
                              buttons=sorted(new_actions))
                 if not pass_current():
                     return False
+                if unstable and reason == "draw_pending" and poll == 1:
+                    check_draw = True
+                    continue
+                if check_draw:
+                    return reason == "draw_confirmed"
                 if reason == "advanced":
                     break
                 if reason not in ("same_prompt", "animation", "target_unknown", "no_meld_button",
@@ -739,7 +820,8 @@ def make_vision_turns(
             game_id=game_id, decision_id=decision_id,
             schema_action=to_schema_action(action),
             next_event_id=ids.next, logger=logger,
-            foreground_check=foreground_check, verifier=active_verifier,
+            foreground_check=pass_current if len(options) > 1 else foreground_check,
+            verifier=active_verifier, resolve_choice=resolve_menu if len(options) > 1 else None,
             verification_roi=verification_roi, retry=active_retry,
             already_done=pass_prompt_advanced if chosen == "pass" and frame is not None else None,
             confirm_unstable=(partial(pass_prompt_advanced, unstable=True)

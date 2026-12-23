@@ -54,22 +54,27 @@ def read_meld_prompt(data, back, seat, meld_count, min_confidence):
     return MeldPrompt(tile, player, hand)
 
 
+def response_options(prompt, seat, *, can_win=False):
+    """讓模型篩選與選單核對共用合法組合。"""
+    rules = LegalActionGenerator().get_response_actions(
+        list(prompt.hand), prompt.tile, is_previous_player=(prompt.player_id + 1) % 4 == seat,
+        can_win_honin=can_win,
+    )
+    return actions_to_legal_actions(rules)
+
+
 def choose_single_meld(
     prompt, buttons, own_melds, policy, game_id, seat, *, desktop_winds: DesktopWinds = DesktopWinds(),
     confirmed_kong: bool = False,
-    record_round: bool = False,
+    record_round: bool = False, multi_chi: bool = False,
 ):
-    """只執行唯一組合；收集時先讓模型看到完整的可見合法選項。"""
+    """預設限單一組合，具備選單核對時才開放多組吃牌。"""
     observed_copies = prompt.hand.count(prompt.tile) + sum(
         meld.tiles.count(prompt.tile) for meld in own_melds
     )
     if observed_copies >= 4:
         return None
-    rules = LegalActionGenerator().get_response_actions(
-        list(prompt.hand), prompt.tile, is_previous_player=(prompt.player_id + 1) % 4 == seat,
-        can_win_honin=record_round and "win" in buttons,
-    )
-    legal = actions_to_legal_actions(rules)
+    legal = response_options(prompt, seat, can_win=record_round and "win" in buttons)
     counts = Counter(action.action for action in legal)
     if record_round:
         # 不能把多組吃牌刪成只剩過，或先強制胡再把它記成模型自由選擇。
@@ -84,7 +89,7 @@ def choose_single_meld(
                 and action.kong_type == "ming" and counts[ActionType.KONG] == 1
             ) or (
                 action.action in MELD_ACTIONS and action.action.value in buttons
-                and counts[action.action] == 1
+                and (counts[action.action] == 1 or (multi_chi and action.action == ActionType.CHI))
             )
         ]
         if len(choices) == 1:

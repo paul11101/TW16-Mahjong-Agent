@@ -215,6 +215,7 @@ class DiscardCheck:
     def _observe(self, tile, source):
         """可信單幀可確認正確牌；錯牌或未穩定的 ROI 需要第二幀。"""
         previous = None
+        waiting = next_draw = None
         controls = getattr(self.vision.detector, "detect_controls", None)
         while self.reads < 3:
             if self.reads or source == "discard_state":
@@ -285,6 +286,23 @@ class DiscardCheck:
             if _is_round_over(state):
                 self.reason = "settlement"
                 return ERR_DISCARD_UNCONFIRMED
+            # 不穩定時仍用原有三幀。先看到指定牌離手，再看到兩次相同摸牌，末幀須穩定。
+            if source == "discard_state" and self.deferred:
+                clean = (not state.get("active_animations") and not state.get("action_buttons")
+                         and state.get("in_settlement") is False and state.get("is_animating") is False
+                         and validity.get("is_valid") is True and not validity.get("need_recap")
+                         and not paired and rows is not None and len(boxes) == len(state.get("hand_cards", ()))
+                         and all(0 <= b.tile < 34 and b.confidence >= self.minimum for b in boxes))
+                if self.reads == 1 and clean and self.removed == tile:
+                    waiting = after
+                elif (waiting and clean and trusted_turn(state) and after[:-1] == waiting
+                      and draw_delta(self.before, after, boxes, tile)):
+                    if self.reads == 2:
+                        next_draw = after
+                    elif self.reads == 3 and stable and after == next_draw:
+                        self.removed = tile
+                        self.reason = "discard_then_draw"
+                        return None
             if draw_read and stable and not candidate and Counter(after) != Counter(self.before):
                 self.reason = "ambiguous_draw"
                 return ERR_DISCARD_UNCONFIRMED
