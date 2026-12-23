@@ -8,7 +8,7 @@ from src.rules.rule import RULESET_VERSION
 from src.strategy import train_vlog_bc as trainer
 from src.strategy.action_mask import ACTION_SPACE_SIZE
 from src.strategy.convert_batch import W11_TEACHER
-from src.strategy.dataset_split import load_w12_split
+from src.strategy.dataset_split import BC_CONFIG, TrainingSplit, _PackedSamples, load_w12_split
 from src.strategy.feature_spec import FEATURE_SIZE
 from src.strategy.training_sample import TrainingSample
 
@@ -189,3 +189,39 @@ def test_fixed_updates_resume_with_partial_batch(manifest, tmp_path, monkeypatch
     torch.testing.assert_close(
         a["model_state_dict"], b["model_state_dict"], rtol=0, atol=0
     )
+
+
+def test_w13_packed_batches_resume_with_tail(tmp_path, monkeypatch):
+    # 用兩次更新作為一段，讓最後一段只剩不足一批的資料。
+    config = dict(BC_CONFIG, updates=2)
+    size = config["batch_size"]
+    count = 4 * size + 5
+    path = tmp_path / "packed.jsonl"
+    write_shard(path, [(10, 0)] + [(12, i) for i in range(count)])
+    train, val = _PackedSamples(), _PackedSamples()
+    for line in path.read_bytes().splitlines():
+        sample = TrainingSample.from_dict(json.loads(line))
+        (val if sample.wall_seed == 10 else train).append(sample)
+
+    split = TrainingSplit(train, val, {"group": "10m"}, config)
+    monkeypatch.setattr(trainer, "load_w13_split", lambda _: split)
+    if not torch.cuda.is_available():
+        monkeypatch.setattr(trainer, "training_device", lambda _: torch.device("cpu"))
+
+    full = trainer.train_w12(path, tmp_path, group="10m")
+    # 從第一段存檔續訓，與連續訓練的各段驗證結果及最終權重比對。
+    first = full.with_name("step_2.pt")
+    resumed = trainer.train_w12(path, tmp_path, group="10m", resume=first)
+    a = torch.load(full, map_location="cpu", weights_only=True)
+    b = torch.load(resumed, map_location="cpu", weights_only=True)
+
+    # 各段應依序消耗同一次洗牌的結果，續訓也不能漏讀或重讀。
+    order = torch.randperm(count, generator=torch.Generator().manual_seed(config["seed"]))
+    expected = [sha256(chunk.numpy().tobytes()).hexdigest() for chunk in order.split(2 * size)]
+    for saved in (a, b):
+        assert saved["samples"] == count and saved["updates"] == 5
+        assert [h["updates"] for h in saved["history"]] == [2, 2, 1]
+        assert [h["order_sha256"] for h in saved["history"]] == expected
+
+    assert [h["val"] for h in a["history"]] == [h["val"] for h in b["history"]]
+    torch.testing.assert_close(a["model_state_dict"], b["model_state_dict"], rtol=0, atol=0)
